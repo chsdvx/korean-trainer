@@ -18,7 +18,7 @@
   --bg:#f2f4f7; --surface:#ffffff; --ink:#18212c; --muted:#657285; --line:#dce1e8;
   --accent:#2c59d1; --accent-ink:#ffffff; --good:#1a8758; --bad:#c2410c;
   --good-bg:#e5f3ec; --bad-bg:#fbe8e0; --soft:#e9edf5;
-  --font:"Noto Sans JP","Noto Sans KR","Hiragino Sans","Yu Gothic UI","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+  --font:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
   color-scheme:light;
 }
 @media (prefers-color-scheme: dark){
@@ -83,8 +83,13 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .fb.bad{background:var(--bad-bg)}
 .fb b.g{color:var(--good)} .fb b.b{color:var(--bad)}
 .fb p{margin:4px 0 0;font-size:15px}
+.ex{margin-top:10px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--ink) 15%,transparent);display:flex;gap:10px;align-items:flex-start}
+.ex .ja{font-size:13px;color:var(--muted)}
 .audio{display:flex;flex-direction:column;gap:10px;background:var(--soft);border-radius:12px;padding:12px;margin-bottom:8px}
 .play{display:flex;align-items:center;gap:8px;border:0;background:var(--accent);color:var(--accent-ink);border-radius:10px;padding:10px 16px;font-weight:700;min-height:44px}
+.spk{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0}
+.spk svg{width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.spk.on{background:var(--accent)} .spk.on svg{stroke:var(--accent-ink)}
 .script{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;flex-direction:column;gap:8px}
 .script .l{display:flex;gap:10px}
 .script .s{flex:none;width:22px;height:22px;border-radius:6px;background:var(--soft);font-size:12px;display:grid;place-items:center;color:var(--muted);margin-top:3px}
@@ -92,6 +97,8 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .notice{font-size:13px;color:var(--muted);background:var(--soft);border-radius:8px;padding:8px 10px}
 .mis{border-top:1px solid var(--line);padding:10px 0}
 .mis:first-child{border-top:0}
+.word{font-size:36px;font-weight:700;line-height:1.3;text-align:center;margin:8px 0;overflow-wrap:anywhere}
+.mean{font-size:22px;font-weight:600;text-align:center}
 summary{cursor:pointer;color:var(--muted);font-size:14px}
 textarea{width:100%;min-height:80px;font:inherit;font-size:13px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px}
 .ring{flex:none}
@@ -111,6 +118,7 @@ const pad = n => String(n).padStart(2, '0');
 const fmt = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const TODAY = () => fmt(new Date());
 const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return fmt(new Date(y, m - 1, d + n)); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -127,18 +135,24 @@ function h(tag, attrs, ...kids) {
 function view(...nodes) { $app.replaceChildren(...nodes.flat().filter(Boolean)); window.scrollTo(0, 0); }
 
 const LV = { 1: '4級やさしめ', 2: '4級', 3: '4級上位', 4: '5級', 5: '5〜6級' };
-const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', weak: '苦手の復習' };
+const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', weak: '苦手の復習', learn: '新出単語' };
+const NEW_UNLOCK = 20;   // vocab answers needed before the new-word corner opens
 
 /* ---------- state (localStorage only) ---------- */
 const LS = 'ko-trainer-pwa-v1';
-const defState = () => ({ v: 1, level: 2, hi: 0, lo: 0, rate: 1, days: {}, weak: {}, mastered: 0, history: [], seen: [], total: { q: 0, c: 0 } });
+const defState = () => ({ v: 2, level: 2, hi: 0, lo: 0, rate: 1, days: {}, weak: {}, mastered: 0, learned: 0, history: [], seenAt: {}, n: 0, vstat: {}, known: {}, total: { q: 0, c: 0 } });
 let state = defState();
 function loadState() {
-  try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) state = Object.assign(defState(), s); } catch (e) {}
+  try {
+    const s = JSON.parse(localStorage.getItem(LS) || 'null');
+    if (s) {
+      state = Object.assign(defState(), s);
+      if (Array.isArray(s.seen)) { state.seenAt = {}; s.seen.forEach((id, i) => { state.seenAt[id] = i; }); state.n = s.seen.length; delete state.seen; }
+    }
+  } catch (e) {}
 }
 function save() {
   state.history = state.history.slice(-100);
-  state.seen = state.seen.slice(-500);
   try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
 }
 
@@ -160,25 +174,37 @@ function weekAcc() {
   for (let k = 0; k < 7; k++) { const d = state.days[addDays(t, -k)]; if (d) { q += d.q; c += d.c; } }
   return q ? Math.round(c / q * 100) : null;
 }
+const vocabAnswered = () => Object.values(state.vstat).reduce((s, x) => s + x.q, 0);
+function estVocabLevel() {
+  let best = 1;
+  for (let l = 1; l <= 4; l++) { const x = state.vstat[l]; if (x && x.q >= 3 && x.c / x.q >= 0.7) best = l; }
+  return best;
+}
+function markDaySet() { const T = TODAY(); (state.days[T] || (state.days[T] = { sets: 0, q: 0, c: 0 })).sets++; }
 
 /* ---------- bank ---------- */
 let BANK = null, VOCAB = [], GRAM = [], LISTEN = [];
 async function loadBank() {
   const r = await fetch('bank.json', { cache: 'no-cache' });
   BANK = await r.json();
-  VOCAB = BANK.vocab.map(([ko, ja, lv, note]) => ({ id: 'v:' + ko, ko, ja, lv, note: note || '' }));
+  VOCAB = BANK.vocab.map(([ko, ja, lv, note, exKo, exJa, au, exAu]) => ({ id: 'v:' + ko, ko, ja, lv, note: note || '', exKo, exJa, au, exAu }));
   GRAM = BANK.grammar.map(g => ({ id: 'g:' + g.s, g, lv: g.lv }));
-  LISTEN = BANK.listen.map((it, i) => ({ id: 'l:' + it.title, it, lv: it.lv }));
+  LISTEN = BANK.listen.map(it => ({ id: 'l:' + it.title, it, lv: it.lv }));
 }
-const ALL_IDS = () => [...VOCAB, ...GRAM, ...LISTEN].map(x => x.id);
+const ALL_IDS = () => new Set([...VOCAB, ...GRAM, ...LISTEN].map(x => x.id));
+const baseId = id => id.split(':').slice(0, 2).join(':');
 
 function pickByLevel(list, n, level, exclude) {
-  let pool = list.filter(x => !exclude.has(x.id));
-  const seen = new Set(state.seen);
-  let fresh = pool.filter(x => !seen.has(x.id));
-  if (fresh.length < n) { const ids = new Set(list.map(x => x.id)); state.seen = state.seen.filter(id => !ids.has(id)); fresh = pool; }
-  fresh = fresh.map(x => [Math.abs((x.lv || 2) - level) + Math.random() * 1.5, x]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
-  return fresh.slice(0, n);
+  const pool = list.filter(x => !exclude.has(x.id));
+  const fresh = pool.filter(x => state.seenAt[x.id] == null);
+  const byLevel = a => a.map(x => [Math.abs((x.lv || 2) - level) + Math.random() * 1.5, x]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+  let out = byLevel(fresh).slice(0, n);
+  if (out.length < n) {
+    const rest = pool.filter(x => state.seenAt[x.id] != null).sort((a, b) => (state.seenAt[a.id] - state.seenAt[b.id]) + (Math.random() - 0.5) * 2);
+    out = out.concat(rest.slice(0, n - out.length));
+  }
+  out.forEach(x => { state.seenAt[x.id] = state.n; });
+  return out;
 }
 function mkQ(raw, kind, extra) {
   const ds = [...new Set(raw.distractors.filter(x => x && x !== raw.answer))].slice(0, 3);
@@ -195,8 +221,8 @@ function vocabQ(v, dir, review) {
   } else {
     ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
   }
-  const ans = dir === 'ja2ko' ? v.ko : v.ja;
-  const q = mkQ({ type: dir, stem: dir === 'ja2ko' ? v.ja : v.ko, answer: ans, distractors: ds.slice(0, 3), point: v.ko, explain: v.ko + '＝' + v.ja + (v.note ? '。' + v.note : ''), id: v.id }, 'vocab');
+  const q = mkQ({ type: dir, stem: dir === 'ja2ko' ? v.ja : v.ko, answer: dir === 'ja2ko' ? v.ko : v.ja, distractors: ds.slice(0, 3), point: v.ko, explain: v.ko + '＝' + v.ja + (v.note ? '。' + v.note : ''), id: v.id }, 'vocab',
+    { lv: v.lv, au: dir === 'ko2ja' ? v.au : null, ex: { ko: v.exKo, ja: v.exJa, au: v.exAu } });
   if (review) q.reviewKey = v.id;
   return q;
 }
@@ -208,7 +234,7 @@ function gramQ(x, review) {
 }
 function listenQs(x, onlyIds) {
   const it = x.it;
-  const item = { kind: it.k, title: it.title, lines: it.lines.map(l => ({ spk: l[0], text: l[1], ja: l[2] })), plays: 0 };
+  const item = { kind: it.k, title: it.title, lines: it.lines.map(l => ({ spk: l[0], text: l[1], ja: l[2], au: l[3] })), plays: 0 };
   let qs = it.qs.map((r, i) => {
     const id = 'l:' + it.title + ':' + i;
     const q = mkQ({ stem: r.s, answer: r.a, distractors: r.d, point: r.p, explain: r.e, id }, 'listen', { item });
@@ -219,100 +245,131 @@ function listenQs(x, onlyIds) {
   qs.forEach((q, k) => { q.itemLast = k === qs.length - 1; });
   return qs;
 }
-const dueWeak = (kind, n, all) => {
-  const t = TODAY(), ids = new Set(ALL_IDS());
-  return Object.values(state.weak).filter(w => (!kind || w.kind === kind) && ids.has(w.itemId.split(':').slice(0, 2).join(':')) && (all || w.due <= t))
+function dueWeak(kind, n, all) {
+  const t = TODAY(), ids = ALL_IDS();
+  return Object.values(state.weak).filter(w => (!kind || w.kind === kind) && ids.has(baseId(w.itemId)) && (all || w.due <= t))
     .sort((a, b) => b.wrong - a.wrong).slice(0, n);
-};
+}
+function freshVocab(n, level, excl) {
+  let list = VOCAB;
+  if (vocabAnswered() >= NEW_UNLOCK) {
+    const est = estVocabLevel();
+    const low = VOCAB.filter(v => v.lv <= est || state.known[v.id] || state.seenAt[v.id] != null);
+    if (low.filter(v => !excl.has(v.id)).length >= n) list = low;
+  }
+  return pickByLevel(list, n, level, excl);
+}
 
 function buildSet(kind, level, weakOnly) {
   if (weakOnly) {
-    const ws = dueWeak(null, 4, true); const qs = [];
-    const lw = new Map();
+    const ws = dueWeak(null, 4, true); const qs = []; const lw = new Map();
     ws.forEach(w => {
       if (w.kind === 'vocab') { const v = VOCAB.find(x => x.id === w.itemId); if (v) qs.push(vocabQ(v, w.dir === 'ko2ja' ? 'ja2ko' : 'ko2ja', true)); }
       else if (w.kind === 'grammar') { const g = GRAM.find(x => x.id === w.itemId); if (g) qs.push(gramQ(g, true)); }
-      else { const base = w.itemId.split(':').slice(0, 2).join(':'); if (!lw.has(base)) lw.set(base, new Set()); lw.get(base).add(w.id); }
+      else { const b = baseId(w.itemId); if (!lw.has(b)) lw.set(b, new Set()); lw.get(b).add(w.id); }
     });
-    lw.forEach((ids, base) => { const x = LISTEN.find(y => y.id === base); if (x) qs.push(...listenQs(x, ids)); });
+    lw.forEach((ids, b) => { const x = LISTEN.find(y => y.id === b); if (x) qs.push(...listenQs(x, ids)); });
     return { kind: 'weak', questions: qs, notice: '' };
   }
   if (kind === 'vocab') {
-    const due = dueWeak('vocab', 2, false).map(w => VOCAB.find(x => x.id === w.itemId)).filter(Boolean);
-    const dirs = {}; dueWeak('vocab', 2, false).forEach(w => dirs[w.itemId] = w.dir === 'ko2ja' ? 'ja2ko' : 'ko2ja');
-    const fresh = pickByLevel(VOCAB, 4 - due.length, level, new Set(due.map(x => x.id)));
+    const dws = dueWeak('vocab', 2, false);
+    const due = dws.map(w => VOCAB.find(x => x.id === w.itemId)).filter(Boolean);
+    const dirs = {}; dws.forEach(w => { dirs[w.itemId] = w.dir === 'ko2ja' ? 'ja2ko' : 'ko2ja'; });
+    const fresh = freshVocab(4 - due.length, level, new Set(due.map(x => x.id)));
     let k = 0;
     const qs = [...due.map(v => vocabQ(v, dirs[v.id], true)), ...fresh.map(v => vocabQ(v, (k++ % 2) ? 'ja2ko' : 'ko2ja', false))];
-    fresh.forEach(v => state.seen.push(v.id));
     return { kind, questions: shuffle(qs), notice: '' };
   }
   if (kind === 'grammar') {
     const due = dueWeak('grammar', 2, false).map(w => GRAM.find(x => x.id === w.itemId)).filter(Boolean);
     const fresh = pickByLevel(GRAM, 4 - due.length, level, new Set(due.map(x => x.id)));
-    fresh.forEach(x => state.seen.push(x.id));
     return { kind, questions: shuffle([...due.map(x => gramQ(x, true)), ...fresh.map(x => gramQ(x, false))]), notice: '' };
   }
-  // listen: one dialogue + one passage
-  const dueL = dueWeak('listen', 2, false).map(w => w.itemId.split(':').slice(0, 2).join(':'));
+  const dueL = dueWeak('listen', 2, false).map(w => baseId(w.itemId));
   const used = new Set();
   const take = kindName => {
     let x = dueL.map(id => LISTEN.find(y => y.id === id)).find(y => y && y.it.k === kindName && !used.has(y.id));
-    if (!x) x = pickByLevel(LISTEN.filter(y => y.it.k === kindName), 1, level, used)[0];
-    if (x) { used.add(x.id); state.seen.push(x.id); }
+    if (x) state.seenAt[x.id] = state.n; else x = pickByLevel(LISTEN.filter(y => y.it.k === kindName), 1, level, used)[0];
+    if (x) used.add(x.id);
     return x;
   };
   const a = take('dialogue'), b = take('passage');
-  const qs = [a, b].filter(Boolean).flatMap(x => listenQs(x));
-  return { kind, questions: qs, notice: '' };
+  return { kind, questions: [a, b].filter(Boolean).flatMap(x => listenQs(x)), notice: '' };
 }
 
 /* ---------- weak items ---------- */
 function recordAnswer(q, ok) {
   const T = TODAY();
-  const d = state.days[T] || (state.days[T] = { sets: 0, q: 0, c: 0 });
-  d.q++; if (ok) d.c++;
-  state.total.q++; if (ok) state.total.c++;
+  if (!q.noStat) {
+    const d = state.days[T] || (state.days[T] = { sets: 0, q: 0, c: 0 });
+    d.q++; if (ok) d.c++;
+    state.total.q++; if (ok) state.total.c++;
+    if (q.kind === 'vocab' && q.lv) { const s = state.vstat[q.lv] || (state.vstat[q.lv] = { q: 0, c: 0 }); s.q++; if (ok) s.c++; }
+  }
   const key = q.id, w = state.weak[key];
   if (!ok) {
-    if (w) { w.wrong++; w.streak = 0; w.due = addDays(T, 1); w.last = T; w.dir = q.type; }
-    else state.weak[key] = { id: key, itemId: q.kind === 'listen' ? key : key, kind: q.kind, point: q.point, dir: q.type, wrong: 1, streak: 0, due: addDays(T, 1), last: T };
+    if (w) { w.wrong++; w.streak = 0; w.due = addDays(T, 1); w.last = T; w.dir = q.type; w.src = null; }
+    else state.weak[key] = { id: key, itemId: key, kind: q.kind, point: q.point, dir: q.type, wrong: 1, streak: 0, due: addDays(T, 1), last: T, src: null };
   } else if (w && q.reviewKey) {
     w.streak++;
-    if (w.streak >= 3) { delete state.weak[key]; state.mastered++; }
+    if (w.streak >= 3) { delete state.weak[key]; if (w.src === 'new') state.learned++; else state.mastered++; }
     else w.due = addDays(T, [3, 7][w.streak - 1] || 7);
   }
   save();
 }
 
-/* ---------- audio (device voice) ---------- */
-const AU = { ok: !!window.speechSynthesis, speaking: false, cb: null, voices: [], ko: false };
+/* ---------- audio (pre-rendered voices; device voice as fallback) ---------- */
+const AU = { speaking: false, cb: null, token: 0, el: new Audio(), blobs: new Map(), playingUrl: null };
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAABErAAABAAgAZGF0YQAAAAA=';
 AU.notify = () => { if (AU.cb) AU.cb(); };
-function loadVoices() { if (!AU.ok) return; AU.voices = speechSynthesis.getVoices().filter(v => /^ko/i.test(v.lang)); AU.ko = AU.voices.length > 0; }
-if (AU.ok) { loadVoices(); try { speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (e) {} }
-AU.play = (lines, rate) => {
-  if (!AU.ok) return;
-  speechSynthesis.cancel();
-  AU.speaking = true; AU.notify();
-  const parts = [];
-  lines.forEach(l => (l.text.match(/[^.?!]+[.?!]*/g) || [l.text]).forEach(s => { if (s.trim()) parts.push({ spk: l.spk, text: s.trim() }); }));
-  parts.forEach((p, i) => {
-    const u = new SpeechSynthesisUtterance(p.text);
-    u.lang = 'ko-KR'; u.rate = rate;
-    const vs = AU.voices;
-    if (vs.length) u.voice = vs[(p.spk === 'B' && vs.length > 1) ? 1 : 0];
-    u.pitch = (p.spk === 'B' && vs.length < 2) ? 1.25 : 1;
-    if (i === parts.length - 1) u.onend = u.onerror = () => { AU.speaking = false; AU.notify(); };
-    speechSynthesis.speak(u);
-  });
+AU.unlock = () => { try { AU.el.src = SILENT; const p = AU.el.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
+AU.blob = async url => {
+  if (AU.blobs.has(url)) return AU.blobs.get(url);
+  const r = await fetch(url); if (!r.ok) throw new Error('fetch');
+  const u = URL.createObjectURL(await r.blob()); AU.blobs.set(url, u); return u;
 };
-AU.stop = () => { try { if (AU.ok) speechSynthesis.cancel(); } catch (e) {} AU.speaking = false; AU.notify(); };
+AU.playOne = (u, rate) => new Promise((res, rej) => {
+  const el = AU.el;
+  el.onended = () => res(); el.onerror = () => rej(new Error('audio'));
+  el.src = u; el.defaultPlaybackRate = rate; el.playbackRate = rate;
+  const p = el.play(); if (p && p.catch) p.catch(rej);
+});
+AU.tts = (text, rate) => new Promise(res => {
+  if (!window.speechSynthesis) return res();
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = rate; u.onend = u.onerror = () => res();
+  speechSynthesis.speak(u);
+});
+AU.play = async (lines, rate) => {
+  const tk = ++AU.token;
+  try { AU.el.pause(); if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+  AU.speaking = true; AU.notify();
+  try {
+    const urls = lines.map(l => l.au ? AU.blob(l.au).catch(() => null) : Promise.resolve(null));
+    for (let i = 0; i < lines.length; i++) {
+      const u = await urls[i]; if (tk !== AU.token) return;
+      if (u) { try { await AU.playOne(u, rate); } catch (e) { if (tk !== AU.token) return; await AU.tts(lines[i].text, rate); } }
+      else await AU.tts(lines[i].text, rate);
+      if (tk !== AU.token) return;
+      if (i < lines.length - 1) await sleep(220);
+    }
+  } finally { if (tk === AU.token) { AU.speaking = false; AU.notify(); } }
+};
+AU.stop = () => { AU.token++; try { AU.el.pause(); if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} AU.speaking = false; AU.notify(); };
+AU.clip = (au, text) => { AU.unlock(); AU.play([{ au, text, spk: 'A' }], 1); };
+function spkIcon() {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = '<path d="M4 9v6h4l5 4V5L8 9H4z"></path><path d="M16.5 8.5a5 5 0 0 1 0 7"></path><path d="M19 6a8.5 8.5 0 0 1 0 12"></path>';
+  return s;
+}
+function spkBtn(au, text, label) { return h('button', { class: 'spk', 'aria-label': label || '音声を聞く', on: { click: () => AU.clip(au, text) } }, spkIcon()); }
 
 /* ---------- session ---------- */
 let curSess = null, kbHandler = null;
 document.addEventListener('keydown', e => { if (kbHandler && !e.metaKey && !e.ctrlKey && !e.altKey) kbHandler(e); });
 
 async function runSession(plan, weakOnly) {
-  AU.stop();
+  AU.stop(); state.n++;
   const sess = { plan, weakOnly, total: 0, correct: 0, wrongs: [], sets: [], done: 0, aborted: false, cancel: null };
   curSess = sess;
   const sets = plan.map(k => buildSet(k, state.level, weakOnly));
@@ -326,11 +383,7 @@ async function runSession(plan, weakOnly) {
       if (ok === null || sess.aborted) return;
       sess.total++; sess.done++; if (ok) { sess.correct++; setC++; } else sess.wrongs.push(q);
     }
-    if (set.questions.length) {
-      const T = TODAY(); (state.days[T] || (state.days[T] = { sets: 0, q: 0, c: 0 })).sets++;
-      sess.sets.push({ kind: set.kind, c: setC, n: set.questions.length });
-      save();
-    }
+    if (set.questions.length) { markDaySet(); sess.sets.push({ kind: set.kind, c: setC, n: set.questions.length }); save(); }
   }
   finishSession(sess);
 }
@@ -364,16 +417,12 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       const rateBtns = rates.map(r => h('button', { class: 'chip', 'aria-pressed': String(state.rate === r), on: { click: () => { state.rate = r; save(); rateBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(rates[i] === r))); } } }, '×' + r));
       const scriptBtn = h('button', { class: 'chip', on: { click: () => { scriptOpen = !scriptOpen; scriptBtn.textContent = scriptOpen ? 'スクリプトを隠す' : 'スクリプトを見る'; renderScript(); } } }, 'スクリプトを見る');
       function refresh() { playBtn.textContent = AU.speaking ? '■ 停止' : (item.plays ? '▶ もう一度聞く' : '▶ 再生'); cnt.textContent = item.plays ? item.plays + '回再生' : ''; }
-      function onPlay() { if (AU.speaking) { AU.stop(); return; } item.plays++; refresh(); AU.play(item.lines, state.rate); }
+      function onPlay() { if (AU.speaking) { AU.stop(); return; } AU.unlock(); item.plays++; refresh(); AU.play(item.lines, state.rate); }
       AU.cb = refresh; refresh();
       ctrl.openScript = () => { scriptOpen = true; scriptBtn.textContent = 'スクリプトを隠す'; renderScript(); };
-      audio = AU.ok
-        ? h('div', { class: 'audio' },
-          h('div', { class: 'row wrap' }, playBtn, cnt),
-          h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, '速さ'), rateBtns, scriptBtn),
-          !AU.ko ? h('div', { class: 'notice' }, 'この端末に韓国語の音声が見つかりません。端末の設定で韓国語の音声データを追加すると聞こえます。') : null)
-        : h('div', { class: 'notice' }, 'この環境では音声を再生できません。スクリプトを読んで答えてください。');
-      if (!AU.ok) { scriptOpen = true; renderScript(); }
+      audio = h('div', { class: 'audio' },
+        h('div', { class: 'row wrap' }, playBtn, cnt),
+        h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, '速さ'), rateBtns, scriptBtn));
     } else { AU.cb = null; }
 
     function pick(i) {
@@ -384,10 +433,11 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       fb.replaceChildren(h('div', { class: 'fb ' + (ok ? 'good' : 'bad') },
         ok ? h('b', { class: 'g' }, '正解') : h('div', null, h('b', { class: 'b' }, '不正解'), '　正解：' + q.answer),
         q.explain ? h('p', null, q.explain) : null,
+        q.ex && q.ex.ko ? h('div', { class: 'ex' }, spkBtn(q.ex.au, q.ex.ko, '例文を聞く'), h('div', null, h('div', { class: 'ko' }, q.ex.ko), h('div', { class: 'ja' }, q.ex.ja))) : null,
         q.reviewKey ? h('p', { class: 'muted small' }, '復習項目') : null));
       if (item && q.itemLast && ctrl.openScript) { AU.stop(); ctrl.openScript(); }
       const last = (si === sess.plan.length - 1) && (qi === set.questions.length - 1);
-      const nb = h('button', { class: 'btn primary', on: { click: next } }, last ? '結果を見る' : (qi === set.questions.length - 1 ? '次のセットへ' : '次へ'));
+      const nb = h('button', { class: 'btn primary', on: { click: next } }, last ? (sess.learn ? '完了' : '結果を見る') : (qi === set.questions.length - 1 ? '次のセットへ' : '次へ'));
       nextWrap.replaceChildren(nb); nb.focus({ preventScroll: true });
       kbHandler = e => { if (e.key === 'Enter') { e.preventDefault(); next(); } };
     }
@@ -402,11 +452,80 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       h('div', { class: 'card' },
         item ? h('div', { class: 'q-kind', style: 'margin-bottom:8px' }, (item.kind === 'dialogue' ? '会話' : '長文') + (item.title ? '：' + item.title : '')) : null,
         audio,
-        h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem),
+        h('div', { class: 'row spread', style: 'align-items:flex-start' },
+          h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem),
+          q.au ? spkBtn(q.au, q.stem, '単語を聞く') : null),
         h('div', { class: 'opts' }, optBtns),
         fb, nextWrap, scriptBox)
     );
   });
+}
+
+/* ---------- new-word corner ---------- */
+function pickNewWords(n) {
+  const target = Math.min(4, estVocabLevel() + 1);
+  const pool = VOCAB.filter(v => !state.known[v.id] && !state.weak[v.id] && state.seenAt[v.id] == null);
+  return pool.map(v => [Math.abs(v.lv - target) + Math.random() * 1.2, v]).sort((a, b) => a[0] - b[0]).slice(0, n).map(p => p[1]);
+}
+function showCard(w, i, n) {
+  return new Promise(resolve => {
+    kbHandler = null;
+    const detail = h('div');
+    const choose = h('div');
+    const reveal = h('button', { class: 'btn primary', on: { click: () => {
+      reveal.remove();
+      detail.append(
+        h('div', { class: 'mean' }, w.ja),
+        w.note ? h('p', { class: 'muted', style: 'text-align:center;margin:6px 0 0' }, w.note) : null,
+        h('div', { class: 'ex' }, spkBtn(w.exAu, w.exKo, '例文を聞く'), h('div', null, h('div', { class: 'ko', style: 'font-size:18px' }, w.exKo), h('div', { class: 'ja' }, w.exJa))));
+      choose.append(h('div', { class: 'grid4', style: 'margin-top:14px' },
+        h('button', { class: 'btn', on: { click: () => { AU.stop(); resolve('know'); } } }, 'もう知っていた'),
+        h('button', { class: 'btn primary', style: 'width:auto', on: { click: () => { AU.stop(); resolve('learn'); } } }, '覚える')));
+    } } }, '意味を見る');
+    view(
+      h('div', { class: 'row spread' },
+        h('button', { class: 'btn', on: { click: () => { AU.stop(); resolve(null); } } }, '← やめる'),
+        h('span', { class: 'q-kind' }, '新出単語　' + (i + 1) + '/' + n)),
+      h('div', { class: 'card' },
+        h('div', { class: 'row', style: 'justify-content:center' }, h('span', { class: 'chip', style: 'cursor:default' }, 'Lv' + w.lv + ' 相当')),
+        h('div', { class: 'word ko' }, w.ko),
+        h('div', { class: 'row', style: 'justify-content:center;margin-bottom:12px' }, spkBtn(w.au, w.ko, '単語を聞く')),
+        detail, h('div', { style: 'margin-top:12px' }, reveal), choose));
+  });
+}
+async function runLearn() {
+  AU.stop(); state.n++;
+  const words = pickNewWords(5);
+  if (!words.length) { view(h('div', { class: 'card' }, h('p', { style: 'margin:0;font-weight:600' }, '新しく覚える単語は、いまのところありません。'), h('p', { class: 'muted' }, '問題集に単語が増えたら、また出ます。')), h('button', { class: 'btn primary', on: { click: renderHome } }, 'ホームへ')); return; }
+  const picks = [];
+  for (let i = 0; i < words.length; i++) {
+    const r = await showCard(words[i], i, words.length);
+    if (r === null) { renderHome(); return; }
+    state.seenAt[words[i].id] = state.n;
+    if (r === 'know') state.known[words[i].id] = 1; else picks.push(words[i]);
+    save();
+  }
+  let ok = 0;
+  if (picks.length) {
+    const qs = shuffle(picks).map(w => { const q = vocabQ(w, 'ko2ja', false); q.noStat = true; return q; });
+    const sess = { plan: ['learn'], learn: true, total: 0, correct: 0, wrongs: [], sets: [], done: 0, aborted: false, cancel: null };
+    curSess = sess;
+    const set = { kind: 'learn', questions: qs, notice: '' };
+    for (let qi = 0; qi < qs.length; qi++) {
+      const r = await askQuestion({ sess, set, q: qs[qi], si: 0, qi, totalQ: qs.length });
+      if (r === null || sess.aborted) return;
+      sess.done++;
+      if (r) { ok++; const w = picks.find(p => p.id === qs[qi].id); state.weak[w.id] = state.weak[w.id] || { id: w.id, itemId: w.id, kind: 'vocab', point: w.ko, dir: 'ko2ja', wrong: 0, streak: 0, due: addDays(TODAY(), 1), last: TODAY(), src: 'new' }; }
+    }
+    curSess = null;
+  }
+  markDaySet(); save();
+  view(
+    h('div', { class: 'card' },
+      h('div', { class: 'stat' }, h('span', { class: 'muted' }, '今回の新出単語'), h('span', { class: 'big' }, picks.length + ' 語')),
+      h('p', { class: 'muted', style: 'margin:10px 0 0' },
+        picks.length ? '確認テストは ' + ok + '/' + picks.length + ' 問正解でした。覚えた単語は、明日以降の語彙の問題に混ざって出ます。' : 'すべて知っている単語でした。難しめの単語が出るよう、次回から少し上のレベルを選びます。')),
+    h('button', { class: 'btn primary', on: { click: renderHome } }, 'ホームへ'));
 }
 
 /* ---------- finish ---------- */
@@ -438,6 +557,8 @@ function renderResult(sess, msg) {
     h('button', { class: 'chip', on: { click: () => setAdj(1) } }, '簡単すぎた'),
     h('button', { class: 'chip', on: { click: () => setAdj(-1) } }, '難しすぎた'));
   const milestone = [7, 14, 30, 50, 100, 200, 365].includes(st.count) ? '連続' + st.count + '日になりました。' : '';
+  const newlyUnlocked = vocabAnswered() >= NEW_UNLOCK && !state.unlockShown;
+  if (newlyUnlocked) { state.unlockShown = true; save(); }
   view(
     h('div', { class: 'card' },
       h('div', { class: 'row spread' },
@@ -448,7 +569,8 @@ function renderResult(sess, msg) {
     h('div', { class: 'card' },
       h('div', null, '連続 ', h('b', null, st.count), ' 日。' + milestone),
       h('p', { class: 'muted', style: 'margin:4px 0 0' },
-        sess.wrongs.length ? '間違えた ' + sess.wrongs.length + ' 問は、明日以降に別の形で復習に出ます。' : '間違いはありませんでした。')),
+        sess.wrongs.length ? '間違えた ' + sess.wrongs.length + ' 問は、明日以降に別の形で復習に出ます。' : '間違いはありませんでした。'),
+      newlyUnlocked ? h('p', { style: 'margin:8px 0 0' }, '語彙のレベルが分かってきたので、ホームに「新出単語」のコーナーが開きました。') : null),
     sess.wrongs.length ? h('div', { class: 'card' }, h('h2', null, '間違えた問題'),
       sess.wrongs.map(q => h('div', { class: 'mis' },
         h('div', { class: q.type === 'ja2ko' || q.type === 'grammar' ? 'ko' : '', style: 'font-weight:600' }, q.item ? q.point : q.stem),
@@ -483,13 +605,14 @@ function heatmap() {
 }
 
 let deferredInstall = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (!curSess) renderHome(); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (!curSess && BANK) renderHome(); });
 const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 
 function renderHome() {
   AU.stop(); kbHandler = null; AU.cb = null;
   const T = TODAY(), st = streakInfo(), td = state.days[T] || { sets: 0, q: 0, c: 0 };
-  const wk = weekAcc(), weakN = Object.keys(state.weak).length, dueN = dueWeak(null, 99, false).length;
+  const wk = weekAcc(), weakN = Object.values(state.weak).filter(w => w.src !== 'new').length, dueN = dueWeak(null, 99, false).length;
+  const va = vocabAnswered(), unlocked = va >= NEW_UNLOCK;
   const start = (plan, weakOnly) => () => runSession(plan, weakOnly);
   const ta = h('textarea', { 'aria-label': '進捗データ', placeholder: 'ここに貼り付けて復元' });
   const dataMsg = h('p', { class: 'muted small', style: 'margin:6px 0 0' });
@@ -515,6 +638,14 @@ function renderHome() {
       h('button', { class: 'btn', on: { click: start(['vocab'], false) } }, '語彙だけ'),
       h('button', { class: 'btn', on: { click: start(['grammar'], false) } }, '文法だけ'),
       h('button', { class: 'btn', disabled: weakN === 0, on: { click: start(['weak'], true) } }, '苦手だけ' + (dueN ? '（' + dueN + '件が復習日）' : ''))),
+    h('div', { class: 'card' },
+      h('h2', null, '新出単語'),
+      unlocked
+        ? h('div', null,
+          h('p', { class: 'muted', style: 'margin:0 0 10px' }, '語彙レベルの目安：Lv' + estVocabLevel() + '（' + LV[estVocabLevel()] + '）。そのすぐ上の単語を5語ずつ、意味・例文・音声つきで覚えます。習得 ' + state.learned + '語。'),
+          h('button', { class: 'btn primary', on: { click: runLearn } }, '新しい単語を5語覚える'))
+        : h('div', null,
+          h('p', { class: 'muted', style: 'margin:0' }, '語彙の問題をあと ' + (NEW_UNLOCK - va) + ' 問解くと開きます。解いた結果から、いまの語彙レベルを推定して、ちょうどいい単語を出します。'))),
     h('div', { class: 'card' },
       h('div', { class: 'row spread' },
         h('span', { class: 'muted' }, '難易度 Lv' + state.level + '（' + LV[state.level] + '）'),
