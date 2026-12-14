@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>韓国語トレーニング</title>
+<meta name="theme-color" content="#2c59d1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="韓国語">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+/* layout idea: one narrow column, summary first (streak + today), actions below, quiz as one card at a time */
+:root{
+  --bg:#f2f4f7; --surface:#ffffff; --ink:#18212c; --muted:#657285; --line:#dce1e8;
+  --accent:#2c59d1; --accent-ink:#ffffff; --good:#1a8758; --bad:#c2410c;
+  --good-bg:#e5f3ec; --bad-bg:#fbe8e0; --soft:#e9edf5;
+  --font:"Noto Sans JP","Noto Sans KR","Hiragino Sans","Yu Gothic UI","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#11161c; --surface:#19202a; --ink:#e7ecf2; --muted:#93a1b3; --line:#2a3441;
+    --accent:#7d9dff; --accent-ink:#0d1530; --good:#52c68d; --bad:#ff8c66;
+    --good-bg:#16352a; --bad-bg:#3a2119; --soft:#222c3a; color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.6;-webkit-text-size-adjust:100%}
+#app{max-width:560px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:14px}
+h1{font-size:19px;margin:0;font-weight:700}
+h2{font-size:14px;margin:0 0 8px;color:var(--muted);font-weight:600}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.row{display:flex;gap:10px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+.spread{justify-content:space-between}
+.muted{color:var(--muted);font-size:14px}
+.small{font-size:13px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 14px;min-height:44px}
+.btn:hover{background:var(--soft)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;width:100%;padding:14px}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:14px;min-height:36px}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip:disabled{opacity:.45}
+.grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.big{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.stat{display:flex;flex-direction:column;gap:2px}
+.stat b{font-size:22px;font-variant-numeric:tabular-nums}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
+.heat{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.heat i{aspect-ratio:5/2;border-radius:4px;background:var(--soft);display:block}
+.heat i.l1{background:color-mix(in srgb,var(--accent) 35%,var(--surface))}
+.heat i.l2{background:color-mix(in srgb,var(--accent) 65%,var(--surface))}
+.heat i.l3{background:var(--accent)}
+.heat i.fut{background:transparent;border:1px dashed var(--line)}
+.heat i.today{outline:2px solid var(--ink);outline-offset:1px}
+.heat-head{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:4px;text-align:center;font-size:12px;color:var(--muted)}
+.bar{display:flex;gap:4px}
+.bar i{flex:1;height:6px;border-radius:3px;background:var(--soft)}
+.bar i.on{background:var(--accent)}
+.q-kind{font-size:13px;color:var(--muted);font-weight:600}
+.stem{font-size:22px;line-height:1.5;font-weight:600;margin:6px 0 4px;word-break:keep-all;overflow-wrap:anywhere}
+.ko{font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans JP",sans-serif}
+.opts{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.opt{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:13px 14px;min-height:52px;font-size:18px}
+.opt .n{flex:none;width:26px;height:26px;border-radius:7px;border:1px solid var(--line);color:var(--muted);font-size:13px;display:grid;place-items:center}
+.opt:hover:not(:disabled){border-color:var(--accent)}
+.opt:disabled{cursor:default}
+.opt.right{border-color:var(--good);background:var(--good-bg)}
+.opt.wrong{border-color:var(--bad);background:var(--bad-bg)}
+.opt.dim{opacity:.55}
+.fb{border-radius:12px;padding:12px 14px;margin-top:12px}
+.fb.good{background:var(--good-bg)}
+.fb.bad{background:var(--bad-bg)}
+.fb b.g{color:var(--good)} .fb b.b{color:var(--bad)}
+.fb p{margin:4px 0 0;font-size:15px}
+.audio{display:flex;flex-direction:column;gap:10px;background:var(--soft);border-radius:12px;padding:12px;margin-bottom:8px}
+.play{display:flex;align-items:center;gap:8px;border:0;background:var(--accent);color:var(--accent-ink);border-radius:10px;padding:10px 16px;font-weight:700;min-height:44px}
+.script{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.script .l{display:flex;gap:10px}
+.script .s{flex:none;width:22px;height:22px;border-radius:6px;background:var(--soft);font-size:12px;display:grid;place-items:center;color:var(--muted);margin-top:3px}
+.script .ja{font-size:13px;color:var(--muted)}
+.notice{font-size:13px;color:var(--muted);background:var(--soft);border-radius:8px;padding:8px 10px}
+.mis{border-top:1px solid var(--line);padding:10px 0}
+.mis:first-child{border-top:0}
+summary{cursor:pointer;color:var(--muted);font-size:14px}
+textarea{width:100%;min-height:80px;font:inherit;font-size:13px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px}
+.ring{flex:none}
+.ring circle{fill:none;stroke-width:7}
+.ring .bg{stroke:var(--soft)} .ring .fg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dasharray .4s}
+@media (prefers-reduced-motion: reduce){.ring .fg{transition:none}}
+@media (max-width:400px){.stem{font-size:20px}.big{font-size:38px}.tiles{gap:8px}}
+</style>
+</head>
+<body>
+<div id="app" aria-live="polite"></div>
+<script>
+'use strict';
+/* ---------- helpers ---------- */
+const $app = document.getElementById('app');
+const pad = n => String(n).padStart(2, '0');
+const fmt = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const TODAY = () => fmt(new Date());
+const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return fmt(new Date(y, m - 1, d + n)); };
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    const v = attrs[k];
+    if (k === 'class') e.className = v;
+    else if (k === 'on') for (const ev in v) e.addEventListener(ev, v[ev]);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) { if (c == null || c === false) continue; e.append(c.nodeType ? c : document.createTextNode(String(c))); }
+  return e;
+}
+function view(...nodes) { $app.replaceChildren(...nodes.flat().filter(Boolean)); window.scrollTo(0, 0); }
+
+const LV = { 1: '4級やさしめ', 2: '4級', 3: '4級上位', 4: '5級', 5: '5〜6級' };
+const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', weak: '苦手の復習' };
+
+/* ---------- state (localStorage only) ---------- */
+const LS = 'ko-trainer-pwa-v1';
+const defState = () => ({ v: 1, level: 2, hi: 0, lo: 0, rate: 1, days: {}, weak: {}, mastered: 0, history: [], seen: [], total: { q: 0, c: 0 } });
+let state = defState();
+function loadState() {
+  try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) state = Object.assign(defState(), s); } catch (e) {}
+}
+function save() {
+  state.history = state.history.slice(-100);
+  state.seen = state.seen.slice(-500);
+  try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
+}
+
+/* ---------- streak / stats ---------- */
+const isDone = d => !!(state.days[d] && state.days[d].sets > 0);
+function streakInfo() {
+  const t = TODAY(); let count = 0, lastDone = -1; const misses = [];
+  for (let k = 0; k < 400; k++) {
+    const d = addDays(t, -k);
+    if (isDone(d)) { count++; lastDone = k; continue; }
+    if (k === 0) continue;
+    if (misses.length === 0 || k - misses[misses.length - 1] >= 7) { misses.push(k); continue; }
+    break;
+  }
+  return { count, rest: misses.some(k => k <= 6 && k < lastDone) };
+}
+function weekAcc() {
+  const t = TODAY(); let q = 0, c = 0;
+  for (let k = 0; k < 7; k++) { const d = state.days[addDays(t, -k)]; if (d) { q += d.q; c += d.c; } }
+  return q ? Math.round(c / q * 100) : null;
+}
+
+/* ---------- bank ---------- */
+let BANK = null, VOCAB = [], GRAM = [], LISTEN = [];
+async function loadBank() {
+  const r = await fetch('bank.json', { cache: 'no-cache' });
+  BANK = await r.json();
+  VOCAB = BANK.vocab.map(([ko, ja, lv, note]) => ({ id: 'v:' + ko, ko, ja, lv, note: note || '' }));
+  GRAM = BANK.grammar.map(g => ({ id: 'g:' + g.s, g, lv: g.lv }));
+  LISTEN = BANK.listen.map((it, i) => ({ id: 'l:' + it.title, it, lv: it.lv }));
+}
+const ALL_IDS = () => [...VOCAB, ...GRAM, ...LISTEN].map(x => x.id);
+
+function pickByLevel(list, n, level, exclude) {
+  let pool = list.filter(x => !exclude.has(x.id));
+  const seen = new Set(state.seen);
+  let fresh = pool.filter(x => !seen.has(x.id));
+  if (fresh.length < n) { const ids = new Set(list.map(x => x.id)); state.seen = state.seen.filter(id => !ids.has(id)); fresh = pool; }
+  fresh = fresh.map(x => [Math.abs((x.lv || 2) - level) + Math.random() * 1.5, x]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+  return fresh.slice(0, n);
+}
+function mkQ(raw, kind, extra) {
+  const ds = [...new Set(raw.distractors.filter(x => x && x !== raw.answer))].slice(0, 3);
+  const options = shuffle([raw.answer, ...ds]);
+  return Object.assign({ kind, type: raw.type || '', stem: raw.stem, answer: raw.answer, options, correct: options.indexOf(raw.answer), point: raw.point, explain: raw.explain || '', id: raw.id }, extra || {});
+}
+function vocabQ(v, dir, review) {
+  const isV = s => s.endsWith('다');
+  const all = VOCAB.filter(x => x.id !== v.id && isV(x.ko) === isV(v.ko));
+  let ds;
+  if (dir === 'ja2ko') {
+    const f = v.ko[0];
+    ds = shuffle(all.filter(x => x.ko[0] === f)).concat(shuffle(all.filter(x => x.ko[0] !== f))).map(x => x.ko);
+  } else {
+    ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
+  }
+  const ans = dir === 'ja2ko' ? v.ko : v.ja;
+  const q = mkQ({ type: dir, stem: dir === 'ja2ko' ? v.ja : v.ko, answer: ans, distractors: ds.slice(0, 3), point: v.ko, explain: v.ko + '＝' + v.ja + (v.note ? '。' + v.note : ''), id: v.id }, 'vocab');
+  if (review) q.reviewKey = v.id;
+  return q;
+}
+function gramQ(x, review) {
+  const g = x.g;
+  const q = mkQ({ type: 'grammar', stem: g.s, answer: g.a, distractors: g.d, point: g.p, explain: g.e, id: x.id }, 'grammar');
+  if (review) q.reviewKey = x.id;
+  return q;
+}
+function listenQs(x, onlyIds) {
+  const it = x.it;
+  const item = { kind: it.k, title: it.title, lines: it.lines.map(l => ({ spk: l[0], text: l[1], ja: l[2] })), plays: 0 };
+  let qs = it.qs.map((r, i) => {
+    const id = 'l:' + it.title + ':' + i;
+    const q = mkQ({ stem: r.s, answer: r.a, distractors: r.d, point: r.p, explain: r.e, id }, 'listen', { item });
+    if (state.weak[id]) q.reviewKey = id;
+    return q;
+  });
+  if (onlyIds) qs = qs.filter(q => onlyIds.has(q.id));
+  qs.forEach((q, k) => { q.itemLast = k === qs.length - 1; });
+  return qs;
+}
+const dueWeak = (kind, n, all) => {
+  const t = TODAY(), ids = new Set(ALL_IDS());
+  return Object.values(state.weak).filter(w => (!kind || w.kind === kind) && ids.has(w.itemId.split(':').slice(0, 2).join(':')) && (all || w.due <= t))
+    .sort((a, b) => b.wrong - a.wrong).slice(0, n);
+};
+
+function buildSet(kind, level, weakOnly) {
+  if (weakOnly) {
+    const ws = dueWeak(null, 4, true); const qs = [];
+    const lw = new Map();
+    ws.forEach(w => {
+      if (w.kind === 'vocab') { const v = VOCAB.find(x => x.id === w.itemId); if (v) qs.push(vocabQ(v, w.dir === 'ko2ja' ? 'ja2ko' : 'ko2ja', true)); }
+      else if (w.kind === 'grammar') { const g = GRAM.find(x => x.id === w.itemId); if (g) qs.push(gramQ(g, true)); }
+      else { const base = w.itemId.split(':').slice(0, 2).join(':'); if (!lw.has(base)) lw.set(base, new Set()); lw.get(base).add(w.id); }
+    });
+    lw.forEach((ids, base) => { const x = LISTEN.find(y => y.id === base); if (x) qs.push(...listenQs(x, ids)); });
+    return { kind: 'weak', questions: qs, notice: '' };
+  }
+  if (kind === 'vocab') {
+    const due = dueWeak('vocab', 2, false).map(w => VOCAB.find(x => x.id === w.itemId)).filter(Boolean);
+    const dirs = {}; dueWeak('vocab', 2, false).forEach(w => dirs[w.itemId] = w.dir === 'ko2ja' ? 'ja2ko' : 'ko2ja');
+    const fresh = pickByLevel(VOCAB, 4 - due.length, level, new Set(due.map(x => x.id)));
+    let k = 0;
+    const qs = [...due.map(v => vocabQ(v, dirs[v.id], true)), ...fresh.map(v => vocabQ(v, (k++ % 2) ? 'ja2ko' : 'ko2ja', false))];
+    fresh.forEach(v => state.seen.push(v.id));
+    return { kind, questions: shuffle(qs), notice: '' };
+  }
+  if (kind === 'grammar') {
+    const due = dueWeak('grammar', 2, false).map(w => GRAM.find(x => x.id === w.itemId)).filter(Boolean);
+    const fresh = pickByLevel(GRAM, 4 - due.length, level, new Set(due.map(x => x.id)));
+    fresh.forEach(x => state.seen.push(x.id));
+    return { kind, questions: shuffle([...due.map(x => gramQ(x, true)), ...fresh.map(x => gramQ(x, false))]), notice: '' };
+  }
+  // listen: one dialogue + one passage
+  const dueL = dueWeak('listen', 2, false).map(w => w.itemId.split(':').slice(0, 2).join(':'));
+  const used = new Set();
+  const take = kindName => {
+    let x = dueL.map(id => LISTEN.find(y => y.id === id)).find(y => y && y.it.k === kindName && !used.has(y.id));
+    if (!x) x = pickByLevel(LISTEN.filter(y => y.it.k === kindName), 1, level, used)[0];
+    if (x) { used.add(x.id); state.seen.push(x.id); }
+    return x;
+  };
+  const a = take('dialogue'), b = take('passage');
+  const qs = [a, b].filter(Boolean).flatMap(x => listenQs(x));
+  return { kind, questions: qs, notice: '' };
+}
+
+/* ---------- weak items ---------- */
+function recordAnswer(q, ok) {
+  const T = TODAY();
+  const d = state.days[T] || (state.days[T] = { sets: 0, q: 0, c: 0 });
+  d.q++; if (ok) d.c++;
+  state.total.q++; if (ok) state.total.c++;
+  const key = q.id, w = state.weak[key];
+  if (!ok) {
+    if (w) { w.wrong++; w.streak = 0; w.due = addDays(T, 1); w.last = T; w.dir = q.type; }
+    else state.weak[key] = { id: key, itemId: q.kind === 'listen' ? key : key, kind: q.kind, point: q.point, dir: q.type, wrong: 1, streak: 0, due: addDays(T, 1), last: T };
+  } else if (w && q.reviewKey) {
+    w.streak++;
+    if (w.streak >= 3) { delete state.weak[key]; state.mastered++; }
+    else w.due = addDays(T, [3, 7][w.streak - 1] || 7);
+  }
+  save();
+}
+
+/* ---------- audio (device voice) ---------- */
+const AU = { ok: !!window.speechSynthesis, speaking: false, cb: null, voices: [], ko: false };
+AU.notify = () => { if (AU.cb) AU.cb(); };
+function loadVoices() { if (!AU.ok) return; AU.voices = speechSynthesis.getVoices().filter(v => /^ko/i.test(v.lang)); AU.ko = AU.voices.length > 0; }
+if (AU.ok) { loadVoices(); try { speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (e) {} }
+AU.play = (lines, rate) => {
+  if (!AU.ok) return;
+  speechSynthesis.cancel();
+  AU.speaking = true; AU.notify();
+  const parts = [];
+  lines.forEach(l => (l.text.match(/[^.?!]+[.?!]*/g) || [l.text]).forEach(s => { if (s.trim()) parts.push({ spk: l.spk, text: s.trim() }); }));
+  parts.forEach((p, i) => {
+    const u = new SpeechSynthesisUtterance(p.text);
+    u.lang = 'ko-KR'; u.rate = rate;
+    const vs = AU.voices;
+    if (vs.length) u.voice = vs[(p.spk === 'B' && vs.length > 1) ? 1 : 0];
+    u.pitch = (p.spk === 'B' && vs.length < 2) ? 1.25 : 1;
+    if (i === parts.length - 1) u.onend = u.onerror = () => { AU.speaking = false; AU.notify(); };
+    speechSynthesis.speak(u);
+  });
+};
+AU.stop = () => { try { if (AU.ok) speechSynthesis.cancel(); } catch (e) {} AU.speaking = false; AU.notify(); };
+
+/* ---------- session ---------- */
+let curSess = null, kbHandler = null;
+document.addEventListener('keydown', e => { if (kbHandler && !e.metaKey && !e.ctrlKey && !e.altKey) kbHandler(e); });
+
+async function runSession(plan, weakOnly) {
+  AU.stop();
+  const sess = { plan, weakOnly, total: 0, correct: 0, wrongs: [], sets: [], done: 0, aborted: false, cancel: null };
+  curSess = sess;
+  const sets = plan.map(k => buildSet(k, state.level, weakOnly));
+  save();
+  const totalQ = sets.reduce((s, x) => s + x.questions.length, 0);
+  for (let si = 0; si < sets.length; si++) {
+    const set = sets[si]; let setC = 0;
+    for (let qi = 0; qi < set.questions.length; qi++) {
+      const q = set.questions[qi];
+      const ok = await askQuestion({ sess, set, q, si, qi, totalQ });
+      if (ok === null || sess.aborted) return;
+      sess.total++; sess.done++; if (ok) { sess.correct++; setC++; } else sess.wrongs.push(q);
+    }
+    if (set.questions.length) {
+      const T = TODAY(); (state.days[T] || (state.days[T] = { sets: 0, q: 0, c: 0 })).sets++;
+      sess.sets.push({ kind: set.kind, c: setC, n: set.questions.length });
+      save();
+    }
+  }
+  finishSession(sess);
+}
+function quit(sess) { sess.aborted = true; if (sess.cancel) sess.cancel(); AU.stop(); curSess = null; renderHome(); }
+
+function askQuestion({ sess, set, q, si, qi, totalQ }) {
+  return new Promise(resolve => {
+    let answered = false, lastOk = false;
+    const optKo = q.type === 'ja2ko' || q.type === 'grammar';
+    const stemKo = q.type === 'ko2ja' || q.type === 'grammar';
+    sess.cancel = () => resolve(null);
+    const item = q.item, ctrl = {};
+    const optBtns = q.options.map((o, i) => h('button', { class: 'opt', on: { click: () => pick(i) } },
+      h('span', { class: 'n' }, i + 1), h('span', { class: optKo ? 'ko' : '' }, o)));
+    const fb = h('div'), nextWrap = h('div', { style: 'margin-top:12px' });
+    const segs = h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': totalQ, 'aria-valuenow': sess.done },
+      Array.from({ length: totalQ }, (_, i) => h('i', { class: i < sess.done ? 'on' : '' })));
+    const scriptBox = h('div'); let scriptOpen = false;
+    function renderScript() {
+      scriptBox.replaceChildren();
+      if (!item || !scriptOpen) return;
+      scriptBox.append(h('div', { class: 'script' }, item.lines.map(l => h('div', { class: 'l' },
+        item.kind === 'dialogue' ? h('span', { class: 's' }, l.spk) : null,
+        h('div', null, h('div', { class: 'ko' }, l.text), l.ja ? h('div', { class: 'ja' }, l.ja) : null)))));
+    }
+    let audio = null;
+    if (item) {
+      const rates = [0.8, 1, 1.2];
+      const playBtn = h('button', { class: 'play', on: { click: onPlay } });
+      const cnt = h('span', { class: 'muted small' });
+      const rateBtns = rates.map(r => h('button', { class: 'chip', 'aria-pressed': String(state.rate === r), on: { click: () => { state.rate = r; save(); rateBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(rates[i] === r))); } } }, '×' + r));
+      const scriptBtn = h('button', { class: 'chip', on: { click: () => { scriptOpen = !scriptOpen; scriptBtn.textContent = scriptOpen ? 'スクリプトを隠す' : 'スクリプトを見る'; renderScript(); } } }, 'スクリプトを見る');
+      function refresh() { playBtn.textContent = AU.speaking ? '■ 停止' : (item.plays ? '▶ もう一度聞く' : '▶ 再生'); cnt.textContent = item.plays ? item.plays + '回再生' : ''; }
+      function onPlay() { if (AU.speaking) { AU.stop(); return; } item.plays++; refresh(); AU.play(item.lines, state.rate); }
+      AU.cb = refresh; refresh();
+      ctrl.openScript = () => { scriptOpen = true; scriptBtn.textContent = 'スクリプトを隠す'; renderScript(); };
+      audio = AU.ok
+        ? h('div', { class: 'audio' },
+          h('div', { class: 'row wrap' }, playBtn, cnt),
+          h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, '速さ'), rateBtns, scriptBtn),
+          !AU.ko ? h('div', { class: 'notice' }, 'この端末に韓国語の音声が見つかりません。端末の設定で韓国語の音声データを追加すると聞こえます。') : null)
+        : h('div', { class: 'notice' }, 'この環境では音声を再生できません。スクリプトを読んで答えてください。');
+      if (!AU.ok) { scriptOpen = true; renderScript(); }
+    } else { AU.cb = null; }
+
+    function pick(i) {
+      if (answered) return; answered = true;
+      const ok = i === q.correct; lastOk = ok;
+      optBtns.forEach((b, k) => { b.disabled = true; if (k === q.correct) b.classList.add('right'); else if (k === i) b.classList.add('wrong'); else b.classList.add('dim'); });
+      recordAnswer(q, ok);
+      fb.replaceChildren(h('div', { class: 'fb ' + (ok ? 'good' : 'bad') },
+        ok ? h('b', { class: 'g' }, '正解') : h('div', null, h('b', { class: 'b' }, '不正解'), '　正解：' + q.answer),
+        q.explain ? h('p', null, q.explain) : null,
+        q.reviewKey ? h('p', { class: 'muted small' }, '復習項目') : null));
+      if (item && q.itemLast && ctrl.openScript) { AU.stop(); ctrl.openScript(); }
+      const last = (si === sess.plan.length - 1) && (qi === set.questions.length - 1);
+      const nb = h('button', { class: 'btn primary', on: { click: next } }, last ? '結果を見る' : (qi === set.questions.length - 1 ? '次のセットへ' : '次へ'));
+      nextWrap.replaceChildren(nb); nb.focus({ preventScroll: true });
+      kbHandler = e => { if (e.key === 'Enter') { e.preventDefault(); next(); } };
+    }
+    function next() { kbHandler = null; sess.cancel = null; if (!(item && !q.itemLast)) AU.stop(); resolve(lastOk); }
+    kbHandler = e => { const n = Number(e.key); if (n >= 1 && n <= q.options.length) pick(n - 1); };
+
+    view(
+      h('div', { class: 'row spread' },
+        h('button', { class: 'btn', on: { click: () => quit(sess) } }, '← やめる'),
+        h('span', { class: 'q-kind' }, KIND_LABEL[set.kind] + '　' + (qi + 1) + '/' + set.questions.length + (sess.plan.length > 1 ? '　セット' + (si + 1) + '/' + sess.plan.length : ''))),
+      segs,
+      h('div', { class: 'card' },
+        item ? h('div', { class: 'q-kind', style: 'margin-bottom:8px' }, (item.kind === 'dialogue' ? '会話' : '長文') + (item.title ? '：' + item.title : '')) : null,
+        audio,
+        h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem),
+        h('div', { class: 'opts' }, optBtns),
+        fb, nextWrap, scriptBox)
+    );
+  });
+}
+
+/* ---------- finish ---------- */
+function finishSession(sess) {
+  AU.stop(); kbHandler = null; curSess = null;
+  const acc = sess.total ? sess.correct / sess.total : 0;
+  state.history.push({ d: TODAY(), lv: state.level, c: sess.correct, n: sess.total, k: sess.plan.join('+') });
+  let msg = '';
+  if (sess.total >= 4) {
+    if (acc >= 0.9) { state.hi++; state.lo = 0; } else if (acc <= 0.5) { state.lo++; state.hi = 0; } else { state.hi = 0; state.lo = 0; }
+    if (state.hi >= 2) { if (state.level < 5) { state.level++; msg = '9割以上が2回続いたので、難易度をLv' + state.level + '（' + LV[state.level] + '）に上げました。'; } state.hi = 0; }
+    else if (state.lo >= 2) { if (state.level > 1) { state.level--; msg = '5割以下が2回続いたので、難易度をLv' + state.level + '（' + LV[state.level] + '）に下げました。'; } state.lo = 0; }
+  }
+  save();
+  renderResult(sess, msg);
+}
+
+function renderResult(sess, msg) {
+  const st = streakInfo();
+  const pct = sess.total ? Math.round(sess.correct / sess.total * 100) : 0;
+  const adj = h('div', { class: 'row wrap' });
+  const adjMsg = h('p', { class: 'muted small', style: 'margin:8px 0 0' });
+  const setAdj = d => {
+    state.level = Math.min(5, Math.max(1, state.level + d)); state.hi = 0; state.lo = 0; save();
+    adjMsg.textContent = d === 0 ? '今の難易度（Lv' + state.level + '）のままにします。' : '次回から Lv' + state.level + '（' + LV[state.level] + '）にします。';
+  };
+  adj.append(
+    h('button', { class: 'chip', on: { click: () => setAdj(0) } }, 'ちょうどいい'),
+    h('button', { class: 'chip', on: { click: () => setAdj(1) } }, '簡単すぎた'),
+    h('button', { class: 'chip', on: { click: () => setAdj(-1) } }, '難しすぎた'));
+  const milestone = [7, 14, 30, 50, 100, 200, 365].includes(st.count) ? '連続' + st.count + '日になりました。' : '';
+  view(
+    h('div', { class: 'card' },
+      h('div', { class: 'row spread' },
+        h('div', { class: 'stat' }, h('span', { class: 'muted' }, '今回の結果'), h('span', { class: 'big' }, sess.correct + ' / ' + sess.total)),
+        h('div', { class: 'stat', style: 'text-align:right' }, h('span', { class: 'muted' }, '正答率'), h('b', null, pct + '%'))),
+      h('div', { class: 'row wrap', style: 'margin-top:10px' }, sess.sets.map(s => h('span', { class: 'chip' }, KIND_LABEL[s.kind] + ' ' + s.c + '/' + s.n))),
+      msg ? h('p', { class: 'muted', style: 'margin:8px 0 0' }, msg) : null),
+    h('div', { class: 'card' },
+      h('div', null, '連続 ', h('b', null, st.count), ' 日。' + milestone),
+      h('p', { class: 'muted', style: 'margin:4px 0 0' },
+        sess.wrongs.length ? '間違えた ' + sess.wrongs.length + ' 問は、明日以降に別の形で復習に出ます。' : '間違いはありませんでした。')),
+    sess.wrongs.length ? h('div', { class: 'card' }, h('h2', null, '間違えた問題'),
+      sess.wrongs.map(q => h('div', { class: 'mis' },
+        h('div', { class: q.type === 'ja2ko' || q.type === 'grammar' ? 'ko' : '', style: 'font-weight:600' }, q.item ? q.point : q.stem),
+        h('div', { class: 'small' }, '正解：' + q.answer),
+        q.explain ? h('div', { class: 'muted small' }, q.explain) : null))) : null,
+    h('div', { class: 'card' }, h('h2', null, '難しさはどうでしたか'), adj, adjMsg),
+    h('button', { class: 'btn primary', on: { click: renderHome } }, 'ホームへ')
+  );
+}
+
+/* ---------- home ---------- */
+function ring(done, goal) {
+  const r = 30, c = 2 * Math.PI * r, f = Math.min(1, done / goal);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 72 72'); svg.setAttribute('width', '72'); svg.setAttribute('height', '72'); svg.setAttribute('class', 'ring'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<circle class="bg" cx="36" cy="36" r="30"></circle><circle class="fg" cx="36" cy="36" r="30" transform="rotate(-90 36 36)" stroke-dasharray="' + (c * f) + ' ' + c + '"></circle>';
+  return svg;
+}
+function heatmap() {
+  const t = TODAY(); const [y, m, d] = t.split('-').map(Number);
+  const dow = (new Date(y, m - 1, d).getDay() + 6) % 7;
+  const start = addDays(t, -dow - 28); const cells = [];
+  for (let i = 0; i < 35; i++) {
+    const day = addDays(start, i), rec = state.days[day], n = rec ? rec.sets : 0;
+    let cls = day > t ? 'fut' : (n >= 3 ? 'l3' : n === 2 ? 'l2' : n === 1 ? 'l1' : '');
+    if (day === t) cls += ' today';
+    cells.push(h('i', { class: cls, title: day + (rec ? '：' + rec.sets + 'セット ' + rec.c + '/' + rec.q : ''), 'aria-label': day + ' ' + n + 'セット' }));
+  }
+  return h('div', null,
+    h('div', { class: 'heat-head' }, ['月', '火', '水', '木', '金', '土', '日'].map(x => h('span', null, x))),
+    h('div', { class: 'heat' }, cells));
+}
+
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (!curSess) renderHome(); });
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+
+function renderHome() {
+  AU.stop(); kbHandler = null; AU.cb = null;
+  const T = TODAY(), st = streakInfo(), td = state.days[T] || { sets: 0, q: 0, c: 0 };
+  const wk = weekAcc(), weakN = Object.keys(state.weak).length, dueN = dueWeak(null, 99, false).length;
+  const start = (plan, weakOnly) => () => runSession(plan, weakOnly);
+  const ta = h('textarea', { 'aria-label': '進捗データ', placeholder: 'ここに貼り付けて復元' });
+  const dataMsg = h('p', { class: 'muted small', style: 'margin:6px 0 0' });
+  view(
+    h('div', { class: 'row spread' }, h('h1', null, '韓国語トレーニング'), h('span', { class: 'chip', style: 'cursor:default' }, 'Lv' + state.level + '　' + LV[state.level])),
+    h('div', { class: 'card' },
+      h('div', { class: 'row spread' },
+        h('div', { class: 'stat' }, h('span', { class: 'muted' }, '連続'), h('span', null, h('span', { class: 'big' }, st.count), ' 日')),
+        h('div', { class: 'row' },
+          h('div', { class: 'stat', style: 'text-align:right' }, h('span', { class: 'muted' }, '今日'), h('b', null, td.sets + ' セット')),
+          ring(td.sets, 3))),
+      h('p', { class: 'muted', style: 'margin:10px 0 0' },
+        td.sets > 0 ? '今日の分は達成済みです。続けるなら下から。' : '1セット終えれば今日は達成です。',
+        st.rest ? ' 休んだ日が1日あっても、7日に1回までは連続が続きます。' : '')),
+    h('div', { class: 'card' }, h('h2', null, '直近5週間'), heatmap()),
+    h('div', { class: 'tiles' },
+      h('div', { class: 'tile stat' }, h('span', { class: 'muted small' }, '今週の正答率'), h('b', null, wk == null ? '—' : wk + '%')),
+      h('div', { class: 'tile stat' }, h('span', { class: 'muted small' }, '苦手'), h('b', null, weakN + '件')),
+      h('div', { class: 'tile stat' }, h('span', { class: 'muted small' }, '克服'), h('b', null, state.mastered + '件'))),
+    h('button', { class: 'btn primary', on: { click: start(['vocab', 'listen', 'grammar'], false) } }, '今日のテストを始める（3セット・12問）'),
+    h('div', { class: 'grid4' },
+      h('button', { class: 'btn', on: { click: start(['listen'], false) } }, '聞き取りだけ'),
+      h('button', { class: 'btn', on: { click: start(['vocab'], false) } }, '語彙だけ'),
+      h('button', { class: 'btn', on: { click: start(['grammar'], false) } }, '文法だけ'),
+      h('button', { class: 'btn', disabled: weakN === 0, on: { click: start(['weak'], true) } }, '苦手だけ' + (dueN ? '（' + dueN + '件が復習日）' : ''))),
+    h('div', { class: 'card' },
+      h('div', { class: 'row spread' },
+        h('span', { class: 'muted' }, '難易度 Lv' + state.level + '（' + LV[state.level] + '）'),
+        h('div', { class: 'row' },
+          h('button', { class: 'chip', disabled: state.level <= 1, on: { click: () => { state.level--; state.hi = 0; state.lo = 0; save(); renderHome(); } } }, '簡単に'),
+          h('button', { class: 'chip', disabled: state.level >= 5, on: { click: () => { state.level++; state.hi = 0; state.lo = 0; save(); renderHome(); } } }, '難しく')))),
+    (!isStandalone() && deferredInstall) ? h('button', { class: 'btn', on: { click: async () => { deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch (e) {} deferredInstall = null; renderHome(); } } }, 'ホーム画面に追加') : null,
+    (!isStandalone() && !deferredInstall && /iPhone|iPad|iPod/.test(navigator.userAgent)) ? h('div', { class: 'notice' }, 'ホーム画面に追加するには、Safariの共有ボタンから「ホーム画面に追加」を選びます。') : null,
+    h('details', { class: 'card' },
+      h('summary', null, '進捗データのバックアップ'),
+      h('p', { class: 'muted small' }, '進捗はこの端末の中だけに保存されます。機種変更やブラウザのデータ削除の前にコピーして、保管しておけます。'),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'chip', on: { click: async () => { try { await navigator.clipboard.writeText(JSON.stringify(state)); dataMsg.textContent = '進捗をクリップボードにコピーしました。'; } catch (e) { ta.value = JSON.stringify(state); dataMsg.textContent = 'コピーできなかったので、下の欄に出しました。手動でコピーしてください。'; } } } }, '進捗をコピー'),
+        h('button', { class: 'chip', on: { click: () => { try { const s = JSON.parse(ta.value); if (!s || typeof s !== 'object' || !s.days) throw new Error(); state = Object.assign(defState(), s); save(); renderHome(); } catch (e) { dataMsg.textContent = '復元できませんでした。コピーしたデータをそのまま貼り付けてください。'; } } } }, '貼り付けて復元')),
+      ta, dataMsg)
+  );
+}
+
+/* ---------- boot ---------- */
+(async function boot() {
+  loadState();
+  view(h('p', { class: 'muted' }, '読み込み中…'));
+  try { await loadBank(); } catch (e) {
+    view(h('div', { class: 'card' }, h('p', { style: 'margin:0;font-weight:600' }, '問題集を読み込めませんでした'), h('p', { class: 'muted' }, '通信できる場所で一度開き直してください。')));
+    return;
+  }
+  renderHome();
+  if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
+})();
+</script>
+</body>
+</html>
