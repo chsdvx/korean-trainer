@@ -143,6 +143,7 @@ function h(tag, attrs, ...kids) {
   for (const c of kids.flat()) { if (c == null || c === false) continue; e.append(c.nodeType ? c : document.createTextNode(String(c))); }
   return e;
 }
+function keep(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
 function view(...nodes) { $app.replaceChildren(...nodes.flat().filter(Boolean)); window.scrollTo(0, 0); }
 
 const LV = { 1: '4級やさしめ', 2: '4級', 3: '4級上位', 4: '5級', 5: '5〜6級' };
@@ -756,17 +757,17 @@ function renderBook(onlyMark) {
   view(
     h('div', { class: 'row spread' }, h('button', { class: 'btn', on: { click: renderHome } }, '← ホーム'), h('span', { class: 'q-kind' }, '単語帳　' + all.length + '語　★' + marked)),
     h('div', { class: 'row wrap' },
-      h('button', { class: 'chip', 'aria-pressed': String(!onlyMark), on: { click: () => renderBook(false) } }, 'すべて'),
-      h('button', { class: 'chip', 'aria-pressed': String(!!onlyMark), on: { click: () => renderBook(true) } }, '★印のみ')),
+      h('button', { class: 'chip', 'aria-pressed': String(!onlyMark), on: { click: () => keep(() => renderBook(false)) } }, 'すべて'),
+      h('button', { class: 'chip', 'aria-pressed': String(!!onlyMark), on: { click: () => keep(() => renderBook(true)) } }, '★印のみ')),
     list.length ? h('div', { class: 'card' }, list.map(b => h('div', { class: 'bk' },
-      h('button', { class: 'star', 'aria-pressed': String(!!b.mark), 'aria-label': '知らない単語の印', on: { click: () => { b.mark = !b.mark; save(); renderBook(onlyMark); } } }, '★'),
+      h('button', { class: 'star', 'aria-pressed': String(!!b.mark), 'aria-label': '知らない単語の印', on: { click: () => { b.mark = !b.mark; save(); keep(() => renderBook(onlyMark)); } } }, '★'),
       h('div', { style: 'flex:1;min-width:0' },
         h('div', { class: 'row spread', style: 'align-items:flex-start' },
           h('div', null, h('div', { class: 'ko', style: 'font-size:20px;font-weight:700' }, b.ko), h('div', null, (b.ja || '') + (b.hanja && b.hanja !== b.ja ? '　' + b.hanja : ''))),
           b.au ? spkBtn(b.au, b.ko, '単語を聞く') : null),
         b.exKo ? h('div', { style: 'margin-top:6px' }, tapText(b.exKo, b.exJa), h('div', { class: 'ja muted small' }, b.exJa || '')) : null,
         h('div', { class: 'row', style: 'margin-top:4px;justify-content:flex-end' },
-          h('button', { class: 'chip', on: { click: () => { delete state.book[b.id]; save(); renderBook(onlyMark); } } }, '削除'))))))
+          h('button', { class: 'chip', on: { click: () => { delete state.book[b.id]; save(); keep(() => renderBook(onlyMark)); } } }, '削除'))))))
     : h('div', { class: 'card' }, h('p', { class: 'muted', style: 'margin:0' }, onlyMark ? '★印の単語はありません' : '単語はありません')));
 }
 
@@ -835,8 +836,8 @@ function renderHome() {
       ['vocab', 'listen', 'grammar'].map(k => h('div', { class: 'row spread', style: 'margin-top:6px' },
         h('span', null, KIND_NAME[k] + '　Lv' + state.kl[k]),
         h('div', { class: 'row' },
-          h('button', { class: 'chip', disabled: state.kl[k] <= 1, on: { click: () => { state.kl[k]--; state.kc[k] = { hi: 0, lo: 0 }; save(); renderHome(); } } }, '易しく'),
-          h('button', { class: 'chip', disabled: state.kl[k] >= 5, on: { click: () => { state.kl[k]++; state.kc[k] = { hi: 0, lo: 0 }; save(); renderHome(); } } }, '難しく'))))),
+          h('button', { class: 'chip', disabled: state.kl[k] <= 1, on: { click: () => { state.kl[k]--; state.kc[k] = { hi: 0, lo: 0 }; save(); keep(renderHome); } } }, '易しく'),
+          h('button', { class: 'chip', disabled: state.kl[k] >= 5, on: { click: () => { state.kl[k]++; state.kc[k] = { hi: 0, lo: 0 }; save(); keep(renderHome); } } }, '難しく'))))),
     (!isStandalone() && deferredInstall) ? h('button', { class: 'btn', on: { click: async () => { deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch (e) {} deferredInstall = null; renderHome(); } } }, 'ホーム画面に追加') : null,
     h('details', { class: 'card' },
       h('summary', null, '進捗データのバックアップ'),
