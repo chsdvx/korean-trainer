@@ -71,9 +71,9 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .stem{font-size:22px;line-height:1.5;font-weight:600;margin:6px 0 4px;overflow-wrap:anywhere;line-break:strict}
 .stem.ko,.ko .stem{word-break:keep-all}
 .ko{font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans JP",sans-serif}
-.opts{display:flex;flex-direction:column;gap:10px;margin-top:12px}
-.opt{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:13px 14px;min-height:52px;font-size:18px}
-.opt .n{flex:none;width:26px;height:26px;border-radius:7px;border:1px solid var(--line);color:var(--muted);font-size:13px;display:grid;place-items:center}
+.opts{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.opt{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:15px 16px;min-height:58px;font-size:19px;font-weight:600;line-height:1.4}
+.opt .n{flex:none;width:28px;height:28px;border-radius:50%;background:var(--soft);color:var(--muted);font-size:14px;font-weight:600;display:grid;place-items:center}
 .opt:hover:not(:disabled){border-color:var(--accent)}
 .opt:disabled{cursor:default}
 .opt.right{border-color:var(--good);background:var(--good-bg)}
@@ -559,7 +559,6 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       AU.cb = refresh; refresh();
       ctrl.openScript = () => { scriptOpen = true; renderScript(); };
       audio = h('div', { class: 'audio' },
-        item.kind === 'dialogue' ? h('div', { class: 'small' }, '登場人物：', item.roles[0], '（女性の声）と ', item.roles[1], '（男性の声）') : null,
         h('div', { class: 'row wrap' }, playBtn, rateBtn));
     } else { AU.cb = null; }
 
