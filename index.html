@@ -507,17 +507,14 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
     if (item) {
       const rates = [0.8, 1, 1.2];
       const playBtn = h('button', { class: 'play', on: { click: onPlay } });
-      const cnt = h('span', { class: 'muted small' });
-      const rateBtns = rates.map(r => h('button', { class: 'chip', 'aria-pressed': String(state.rate === r), on: { click: () => { state.rate = r; save(); rateBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(rates[i] === r))); } } }, '×' + r));
-      const scriptBtn = h('button', { class: 'chip', on: { click: () => { scriptOpen = !scriptOpen; scriptBtn.textContent = scriptOpen ? 'スクリプトを隠す' : 'スクリプトを見る'; renderScript(); } } }, 'スクリプトを見る');
-      function refresh() { playBtn.textContent = AU.speaking ? '■ 停止' : (item.plays ? '▶ もう一度聞く' : '▶ 再生'); cnt.textContent = item.plays ? item.plays + '回再生' : ''; }
+      const rateBtn = h('button', { class: 'chip', 'aria-label': '再生速度', on: { click: () => { state.rate = rates[(Math.max(0, rates.indexOf(state.rate)) + 1) % rates.length]; save(); rateBtn.textContent = '速さ ×' + state.rate; } } }, '速さ ×' + state.rate);
+      function refresh() { playBtn.textContent = AU.speaking ? '■ 停止' : (item.plays ? '▶ もう一度' : '▶ 再生'); }
       function onPlay() { if (AU.speaking) { AU.stop(); return; } AU.unlock(); item.plays++; refresh(); AU.play(item.lines, state.rate); }
       AU.cb = refresh; refresh();
-      ctrl.openScript = () => { scriptOpen = true; scriptBtn.textContent = 'スクリプトを隠す'; renderScript(); };
+      ctrl.openScript = () => { scriptOpen = true; renderScript(); };
       audio = h('div', { class: 'audio' },
         item.kind === 'dialogue' ? h('div', { class: 'small' }, '登場人物：', item.roles[0], '（女性の声）と ', item.roles[1], '（男性の声）') : null,
-        h('div', { class: 'row wrap' }, playBtn, cnt),
-        h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, '速さ'), rateBtns, scriptBtn));
+        h('div', { class: 'row wrap' }, playBtn, rateBtn));
     } else { AU.cb = null; }
 
     function pick(i) {
@@ -529,8 +526,8 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
         ok ? h('b', { class: 'g' }, '正解') : h('div', null, h('b', { class: 'b' }, '不正解'), '　正解：' + q.answer),
         q.explain ? h('p', null, q.explain) : null,
         q.ex && q.ex.ko ? h('div', { class: 'ex' }, spkBtn(q.ex.au, q.ex.ko, '例文を聞く'), h('div', null, tapText(q.ex.ko, q.ex.ja), h('div', { class: 'ja' }, q.ex.ja))) : null,
-        q.reviewKey ? h('p', { class: 'muted small' }, '復習項目') : null));
-      if (item && q.itemLast && ctrl.openScript) { AU.stop(); ctrl.openScript(); }
+        (q.type === 'grammar' || q.type === 'galt') ? h('div', { class: 'ex' }, h('div', null, tapText(q.stem.replace(/（[\s　]*）/, q.answer), null))) : null,
+        item ? h('button', { class: 'chip', style: 'margin-top:10px', on: { click: e => { ctrl.openScript(); e.currentTarget.remove(); } } }, '全文を表示') : null));
       const last = (si === sess.plan.length - 1) && (qi === set.questions.length - 1);
       const nb = h('button', { class: 'btn primary', on: { click: next } }, last ? (sess.learn ? '完了' : '結果を見る') : (qi === set.questions.length - 1 ? '次のセットへ' : '次へ'));
       nextWrap.replaceChildren(nb); nb.focus({ preventScroll: true });
@@ -548,7 +545,7 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
         item ? h('div', { class: 'q-kind', style: 'margin-bottom:8px' }, (item.kind === 'dialogue' ? '会話' : '長文') + (item.title ? '：' + item.title : '')) : null,
         audio,
         h('div', { class: 'row spread', style: 'align-items:flex-start' },
-          h('div', null, h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem), q.prompt ? h('div', { class: 'muted small' }, q.prompt) : null),
+          h('div', { style: 'min-width:0;flex:1' }, (q.type === 'grammar' || q.type === 'galt' || q.type === 'gpoint') ? tapText(q.stem, null, 'stem') : h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem), q.prompt ? h('div', { class: 'muted small' }, q.prompt) : null),
           q.au ? spkBtn(q.au, q.stem, '単語を聞く') : null),
         h('div', { class: 'opts' }, optBtns),
         fb, nextWrap, scriptBox)
