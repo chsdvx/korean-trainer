@@ -150,13 +150,14 @@ const NEW_UNLOCK = 20;   // vocab answers needed before the new-word corner open
 
 /* ---------- state (localStorage only) ---------- */
 const LS = 'ko-trainer-pwa-v1';
-const defState = () => ({ v: 2, level: 2, hi: 0, lo: 0, rate: 1, days: {}, weak: {}, mastered: 0, learned: 0, history: [], seenAt: {}, n: 0, vstat: {}, known: {}, book: {}, total: { q: 0, c: 0 } });
+const defState = () => ({ v: 2, level: 2, kl: { vocab: 2, listen: 2, grammar: 1 }, kc: {}, hi: 0, lo: 0, rate: 1, days: {}, weak: {}, mastered: 0, learned: 0, history: [], seenAt: {}, n: 0, vstat: {}, known: {}, book: {}, total: { q: 0, c: 0 } });
 let state = defState();
 function loadState() {
   try {
     const s = JSON.parse(localStorage.getItem(LS) || 'null');
     if (s) {
       state = Object.assign(defState(), s);
+      state.kl = Object.assign({ vocab: 2, listen: 2, grammar: 1 }, s.kl || {});
       if (Array.isArray(s.seen)) { state.seenAt = {}; s.seen.forEach((id, i) => { state.seenAt[id] = i; }); state.n = s.seen.length; delete state.seen; }
     }
   } catch (e) {}
@@ -464,9 +465,9 @@ document.addEventListener('keydown', e => { if (kbHandler && !e.metaKey && !e.ct
 
 async function runSession(plan, weakOnly) {
   AU.stop(); state.n++;
-  const sess = { plan, weakOnly, total: 0, correct: 0, wrongs: [], sets: [], done: 0, aborted: false, cancel: null };
+  const sess = { plan, weakOnly, total: 0, correct: 0, wrongs: [], sets: [], msgs: [], done: 0, aborted: false, cancel: null };
   curSess = sess;
-  const sets = plan.map(k => buildSet(k, state.level, weakOnly));
+  const sets = plan.map(k => buildSet(k, state.kl[k] || 2, weakOnly));
   save();
   const totalQ = sets.reduce((s, x) => s + x.questions.length, 0);
   for (let si = 0; si < sets.length; si++) {
@@ -477,9 +478,18 @@ async function runSession(plan, weakOnly) {
       if (ok === null || sess.aborted) return;
       sess.total++; sess.done++; if (ok) { sess.correct++; setC++; } else sess.wrongs.push(q);
     }
-    if (set.questions.length) { markDaySet(); sess.sets.push({ kind: set.kind, c: setC, n: set.questions.length }); save(); }
+    if (set.questions.length) { markDaySet(); sess.sets.push({ kind: set.kind, c: setC, n: set.questions.length }); const m = adjustKind(set.kind, setC, set.questions.length); if (m) sess.msgs.push(m); save(); }
   }
   finishSession(sess);
+}
+const KIND_NAME = { vocab: '語彙', listen: '聞き取り', grammar: '文法' };
+function adjustKind(kind, c, n) {
+  if (!state.kl[kind] || n < 3) return '';
+  const o = state.kc[kind] || (state.kc[kind] = { hi: 0, lo: 0 }), acc = c / n;
+  if (acc >= 1) { o.hi++; o.lo = 0; } else if (acc <= 0.5) { o.lo++; o.hi = 0; } else { o.hi = 0; o.lo = 0; }
+  if (o.hi >= 2 && state.kl[kind] < 5) { state.kl[kind]++; o.hi = 0; return KIND_NAME[kind] + 'を少し難しくしました。'; }
+  if (o.lo >= 2 && state.kl[kind] > 1) { state.kl[kind]--; o.lo = 0; return KIND_NAME[kind] + 'を少し易しくしました。'; }
+  return '';
 }
 function quit(sess) { sess.aborted = true; if (sess.cancel) sess.cancel(); AU.stop(); curSess = null; renderHome(); }
 
@@ -623,31 +633,12 @@ async function runLearn() {
 /* ---------- finish ---------- */
 function finishSession(sess) {
   AU.stop(); kbHandler = null; curSess = null;
-  const acc = sess.total ? sess.correct / sess.total : 0;
-  state.history.push({ d: TODAY(), lv: state.level, c: sess.correct, n: sess.total, k: sess.plan.join('+') });
-  let msg = '';
-  if (sess.total >= 4) {
-    if (acc >= 0.9) { state.hi++; state.lo = 0; } else if (acc <= 0.5) { state.lo++; state.hi = 0; } else { state.hi = 0; state.lo = 0; }
-    if (state.hi >= 2) { if (state.level < 5) { state.level++; msg = '9割以上が2回続いたので、難易度をLv' + state.level + '（' + LV[state.level] + '）に上げました。'; } state.hi = 0; }
-    else if (state.lo >= 2) { if (state.level > 1) { state.level--; msg = '5割以下が2回続いたので、難易度をLv' + state.level + '（' + LV[state.level] + '）に下げました。'; } state.lo = 0; }
-  }
+  state.history.push({ d: TODAY(), c: sess.correct, n: sess.total, k: sess.plan.join('+') });
   save();
-  renderResult(sess, msg);
+  renderResult(sess, sess.msgs.join(' '));
 }
-
 function renderResult(sess, msg) {
   const st = streakInfo();
-  const pct = sess.total ? Math.round(sess.correct / sess.total * 100) : 0;
-  const adj = h('div', { class: 'row wrap' });
-  const adjMsg = h('p', { class: 'muted small', style: 'margin:8px 0 0' });
-  const setAdj = d => {
-    state.level = Math.min(5, Math.max(1, state.level + d)); state.hi = 0; state.lo = 0; save();
-    adjMsg.textContent = d === 0 ? '今の難易度（Lv' + state.level + '）のままにします。' : '次回から Lv' + state.level + '（' + LV[state.level] + '）にします。';
-  };
-  adj.append(
-    h('button', { class: 'chip', on: { click: () => setAdj(0) } }, 'ちょうどいい'),
-    h('button', { class: 'chip', on: { click: () => setAdj(1) } }, '簡単すぎた'),
-    h('button', { class: 'chip', on: { click: () => setAdj(-1) } }, '難しすぎた'));
   const milestone = [7, 14, 30, 50, 100, 200, 365].includes(st.count) ? '連続' + st.count + '日になりました。' : '';
   const newlyUnlocked = vocabAnswered() >= NEW_UNLOCK && !state.unlockShown;
   if (newlyUnlocked) { state.unlockShown = true; save(); }
@@ -655,7 +646,7 @@ function renderResult(sess, msg) {
     h('div', { class: 'card' },
       h('div', { class: 'row spread' },
         h('div', { class: 'stat' }, h('span', { class: 'muted' }, '今回の結果'), h('span', { class: 'big' }, sess.correct + ' / ' + sess.total)),
-        h('div', { class: 'stat', style: 'text-align:right' }, h('span', { class: 'muted' }, '正答率'), h('b', null, pct + '%'))),
+        h('span', null)),
       h('div', { class: 'row wrap', style: 'margin-top:10px' }, sess.sets.map(s => h('span', { class: 'chip' }, KIND_LABEL[s.kind] + ' ' + s.c + '/' + s.n))),
       msg ? h('p', { class: 'muted', style: 'margin:8px 0 0' }, msg) : null),
     h('div', { class: 'card' },
@@ -668,9 +659,39 @@ function renderResult(sess, msg) {
         h('div', { class: KO_OPT.includes(q.type) ? 'ko' : '', style: 'font-weight:600' }, q.item ? q.point : q.stem),
         h('div', { class: 'small' }, '正解：' + q.answer),
         q.explain ? h('div', { class: 'muted small' }, q.explain) : null))) : null,
-    h('div', { class: 'card' }, h('h2', null, '難しさはどうでしたか'), adj, adjMsg),
     h('button', { class: 'btn primary', on: { click: renderHome } }, 'ホームへ')
   );
+}
+
+/* ---------- mistake notebook ---------- */
+function noteEntry(w) {
+  const ids = ALL_IDS();
+  if (!ids.has(baseId(w.itemId))) return null;
+  if (w.kind === 'vocab') {
+    const v = VOCAB.find(x => x.id === w.itemId); if (!v) return null;
+    return { head: v.ko, ko: true, ans: v.ja, exp: v.note, ex: { ko: v.exKo, ja: v.exJa } };
+  }
+  if (w.kind === 'grammar') {
+    const x = GRAM.find(y => y.id === w.itemId); if (!x) return null;
+    return { head: x.g.s.replace(/（[\s　]*）/, '【' + x.g.a + '】'), ko: true, ans: x.g.p, exp: x.g.e };
+  }
+  const b = baseId(w.itemId), x = LISTEN.find(y => y.id === b); if (!x) return null;
+  const r = x.it.qs[Number(w.itemId.split(':').pop())]; if (!r) return null;
+  const m = x.it.roles ? null : null;
+  return { head: '聞き取り：' + x.it.title + '　' + r.s, ko: false, ans: '正解：' + r.a, exp: r.e };
+}
+function renderNote() {
+  AU.stop(); kbHandler = null; AU.cb = null;
+  const ws = Object.values(state.weak).filter(w => w.src !== 'new').sort((a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : 0));
+  const rows = ws.map(w => ({ w, e: noteEntry(w) })).filter(r => r.e);
+  view(
+    h('div', { class: 'row spread' }, h('button', { class: 'btn', on: { click: renderHome } }, '← ホーム'), h('span', { class: 'q-kind' }, '間違いノート　' + rows.length + '件　克服 ' + state.mastered)),
+    rows.length ? h('div', { class: 'card' }, rows.map(({ w, e }) => h('div', { class: 'mis' },
+      h('div', { class: e.ko ? 'ko' : '', style: 'font-weight:600' }, e.head),
+      h('div', { class: 'small' }, e.ans),
+      e.exp ? h('div', { class: 'muted small' }, e.exp) : null,
+      e.ex && e.ex.ko ? h('div', { style: 'margin-top:4px' }, tapText(e.ex.ko, e.ex.ja), h('div', { class: 'ja muted small' }, e.ex.ja)) : null,
+      h('div', { class: 'muted small' }, '間違えた回数 ' + w.wrong + '　連続正解 ' + w.streak + '/3')))) : h('div', { class: 'card' }, h('p', { class: 'muted', style: 'margin:0' }, '間違えた問題はありません。')));
 }
 
 /* ---------- word book ---------- */
@@ -728,13 +749,13 @@ const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: stan
 function renderHome() {
   AU.stop(); kbHandler = null; AU.cb = null;
   const T = TODAY(), st = streakInfo(), td = state.days[T] || { sets: 0, q: 0, c: 0 };
-  const wk = weekAcc(), weakN = Object.values(state.weak).filter(w => w.src !== 'new').length, dueN = dueWeak(null, 99, false).length;
+  const weakN = Object.values(state.weak).filter(w => w.src !== 'new').length, dueN = dueWeak(null, 99, false).length;
   const va = vocabAnswered(), unlocked = va >= NEW_UNLOCK;
   const start = (plan, weakOnly) => () => runSession(plan, weakOnly);
   const ta = h('textarea', { 'aria-label': '進捗データ', placeholder: 'ここに貼り付けて復元' });
   const dataMsg = h('p', { class: 'muted small', style: 'margin:6px 0 0' });
   view(
-    h('div', { class: 'row spread' }, h('h1', null, '韓国語トレーニング'), h('span', { class: 'chip', style: 'cursor:default' }, 'Lv' + state.level + '　' + LV[state.level])),
+    h('div', { class: 'row spread' }, h('h1', null, '韓国語トレーニング')),
     h('div', { class: 'card' },
       h('div', { class: 'row spread' },
         h('div', { class: 'stat' }, h('span', { class: 'muted' }, '連続'), h('span', null, h('span', { class: 'big' }, st.count), ' 日')),
@@ -745,10 +766,6 @@ function renderHome() {
         td.sets > 0 ? '今日の分は達成済みです。続けるなら下から。' : '1セット終えれば今日は達成です。',
         st.rest ? ' 休んだ日が1日あっても、7日に1回までは連続が続きます。' : '')),
     h('div', { class: 'card' }, h('h2', null, '直近5週間'), heatmap()),
-    h('div', { class: 'tiles' },
-      h('div', { class: 'tile stat' }, h('span', { class: 'muted small' }, '今週の正答率'), h('b', null, wk == null ? '—' : wk + '%')),
-      h('div', { class: 'tile stat' }, h('span', { class: 'muted small' }, '苦手'), h('b', null, weakN + '件')),
-      h('div', { class: 'tile stat' }, h('span', { class: 'muted small' }, '克服'), h('b', null, state.mastered + '件'))),
     h('button', { class: 'btn primary', on: { click: start(['vocab', 'listen', 'grammar'], false) } }, '今日のテストを始める（3セット・12問）'),
     h('div', { class: 'grid4' },
       h('button', { class: 'btn', on: { click: start(['listen'], false) } }, '聞き取りだけ'),
@@ -763,13 +780,13 @@ function renderHome() {
           h('button', { class: 'btn primary', on: { click: runLearn } }, '新しい単語を5語覚える'))
         : h('div', null,
           h('p', { class: 'muted', style: 'margin:0' }, '語彙の問題をあと ' + (NEW_UNLOCK - va) + ' 問解くと開きます。解いた結果から、いまの語彙レベルを推定して、ちょうどいい単語を出します。'))),
-    h('button', { class: 'btn', on: { click: () => renderBook(false) } }, '単語帳（' + Object.keys(state.book).length + '語・★' + Object.values(state.book).filter(b => b.mark).length + '）'),
-    h('div', { class: 'card' },
-      h('div', { class: 'row spread' },
-        h('span', { class: 'muted' }, '難易度 Lv' + state.level + '（' + LV[state.level] + '）'),
+    h('div', { class: 'grid4' }, h('button', { class: 'btn', on: { click: renderNote } }, '間違いノート（' + weakN + '件）'), h('button', { class: 'btn', on: { click: () => renderBook(false) } }, '単語帳（' + Object.keys(state.book).length + '語・★' + Object.values(state.book).filter(b => b.mark).length + '）')),
+    h('div', { class: 'card' }, h('h2', null, '難しさ'),
+      ['vocab', 'listen', 'grammar'].map(k => h('div', { class: 'row spread', style: 'margin-top:6px' },
+        h('span', null, KIND_NAME[k] + '　Lv' + state.kl[k] + '（' + LV[state.kl[k]] + '）'),
         h('div', { class: 'row' },
-          h('button', { class: 'chip', disabled: state.level <= 1, on: { click: () => { state.level--; state.hi = 0; state.lo = 0; save(); renderHome(); } } }, '簡単に'),
-          h('button', { class: 'chip', disabled: state.level >= 5, on: { click: () => { state.level++; state.hi = 0; state.lo = 0; save(); renderHome(); } } }, '難しく')))),
+          h('button', { class: 'chip', disabled: state.kl[k] <= 1, on: { click: () => { state.kl[k]--; state.kc[k] = { hi: 0, lo: 0 }; save(); renderHome(); } } }, '易しく'),
+          h('button', { class: 'chip', disabled: state.kl[k] >= 5, on: { click: () => { state.kl[k]++; state.kc[k] = { hi: 0, lo: 0 }; save(); renderHome(); } } }, '難しく'))))),
     (!isStandalone() && deferredInstall) ? h('button', { class: 'btn', on: { click: async () => { deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch (e) {} deferredInstall = null; renderHome(); } } }, 'ホーム画面に追加') : null,
     (!isStandalone() && !deferredInstall && /iPhone|iPad|iPod/.test(navigator.userAgent)) ? h('div', { class: 'notice' }, 'ホーム画面に追加するには、Safariの共有ボタンから「ホーム画面に追加」を選びます。') : null,
     h('details', { class: 'card' },
