@@ -71,6 +71,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .stem{font-size:22px;line-height:1.5;font-weight:600;margin:6px 0 4px;overflow-wrap:anywhere;line-break:strict}
 .stem.ko,.ko .stem{word-break:keep-all}
 .ko{font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans JP",sans-serif}
+.inp{width:100%;box-sizing:border-box;font-size:20px;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:inherit;margin-top:12px}
 .opts{display:flex;flex-direction:column;gap:12px;margin-top:14px}
 .opt{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:15px 16px;min-height:58px;font-size:19px;font-weight:600;line-height:1.4}
 .opt .n{flex:none;width:28px;height:28px;border-radius:50%;background:var(--soft);color:var(--muted);font-size:14px;font-weight:600;display:grid;place-items:center}
@@ -147,7 +148,7 @@ function keep(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
 function view(...nodes) { $app.replaceChildren(...nodes.flat().filter(Boolean)); window.scrollTo(0, 0); }
 
 const LV = { 1: '4級やさしめ', 2: '4級', 3: '4級上位', 4: '5級', 5: '5〜6級' };
-const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', syn: '類義語', weak: '苦手の復習', learn: '新出単語' };
+const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', syn: '類義語', write: '書く', speak: '話す', weak: '苦手の復習', learn: '新出単語' };
 const NEW_UNLOCK = 20;   // vocab answers needed before the new-word corner opens
 
 /* ---------- state (localStorage only) ---------- */
@@ -346,6 +347,7 @@ function buildSet(kind, level, weakOnly) {
     const forms = {}; dws.forEach(w => { const x = GRAM.find(y => y.id === w.itemId); if (x) forms[x.id] = nextForm(gramSeq(x), w.dir); });
     return { kind, questions: shuffle([...due.map(x => gramQ(x, true, forms[x.id])), ...fresh.map(x => gramQ(x, false))]), notice: '' };
   }
+  if (kind === 'write' || kind === 'speak') return { kind, questions: freeQs(kind, state.kl.vocab || 2), notice: '' };
   if (kind === 'syn') {
     const dws = dueWeak('syn', 2, false);
     const rq = dws.map(w => { const x = SYN.find(y => y.id === baseId(w.itemId)); return x ? synQ(x, Number(w.itemId.split(':').pop()), nextForm(YSEQ, w.dir), true) : null; }).filter(Boolean);
@@ -375,6 +377,7 @@ function recordAnswer(q, ok) {
     state.total.q++; if (ok) state.total.c++;
     if (q.kind === 'vocab' && q.lv) { const s = state.vstat[q.lv] || (state.vstat[q.lv] = { q: 0, c: 0 }); s.q++; if (ok) s.c++; }
   }
+  if (q.noWeak) { save(); return; }
   const key = q.id, w = state.weak[key];
   if (!ok && q.kind === 'vocab') { const vv = VOCAB.find(x => x.id === q.id); if (vv) bookAdd(vv, 'miss'); }
   if (!ok) {
@@ -510,7 +513,7 @@ async function runSession(plan, weakOnly) {
     if (set.cards) { for (let ci = 0; ci < set.cards.length; ci++) { const r = await showSynCard(set.cards[ci], ci, set.cards.length); if (r === null || sess.aborted) { quit(sess); return; } } }
     for (let qi = 0; qi < set.questions.length; qi++) {
       const q = set.questions[qi];
-      const ok = await askQuestion({ sess, set, q, si, qi, totalQ });
+      const ok = await (q.mode ? askFree : askQuestion)({ sess, set, q, si, qi, totalQ });
       if (ok === null || sess.aborted) return;
       sess.total++; sess.done++; if (ok) { sess.correct++; setC++; } else sess.wrongs.push(q);
     }
@@ -596,6 +599,82 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
         fb, scriptBox, nextWrap)
     );
   });
+}
+
+/* ---------- write / speak ---------- */
+const normKo = s => String(s || '').normalize('NFC').replace(/[\s.,?!"'“”‘’…~()（）「」。、]/g, '');
+function askFree({ sess, set, q, si, qi, totalQ }) {
+  return new Promise(resolve => {
+    let answered = false, lastOk = false, mr = null, stream = null, recUrl = null;
+    const mine = new Audio();
+    const stopRec = () => { try { if (mr && mr.state === 'recording') mr.stop(); } catch (e) {} };
+    const cleanup = () => { stopRec(); try { mine.pause(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); };
+    sess.cancel = () => { cleanup(); resolve(null); };
+    AU.cb = null; kbHandler = null;
+    const fb = h('div'), nextWrap = h('div', { style: 'margin-top:12px' }), body = h('div');
+    const segs = h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': totalQ, 'aria-valuenow': sess.done },
+      Array.from({ length: totalQ }, (_, i) => h('i', { class: i < sess.done ? 'on' : '' })));
+    function finish(ok) {
+      if (answered) return; answered = true; lastOk = ok; cleanup();
+      recordAnswer(q, ok);
+      fb.replaceChildren(h('div', { class: 'fb ' + (ok ? 'good' : 'bad') },
+        ok ? h('b', { class: 'g' }, q.mode === 'speak' ? '言えた' : '正解') : h('div', null, h('b', { class: 'b' }, q.mode === 'speak' ? 'もう少し' : '不正解'), q.mode === 'speak' ? null : '　正解：' + q.answer),
+        q.explain ? h('p', null, q.explain) : null,
+        q.ex && q.ex.ko ? h('div', { class: 'ex' }, spkBtn(q.ex.au, q.ex.ko, '例文を聞く'), h('div', null, tapText(q.ex.ko, q.ex.ja), h('div', { class: 'ja' }, q.ex.ja))) : null));
+      const last = (si === sess.plan.length - 1) && (qi === set.questions.length - 1);
+      const nb = h('button', { class: 'btn primary', on: { click: next } }, last ? '結果を見る' : (qi === set.questions.length - 1 ? '次のセットへ' : '次へ'));
+      nextWrap.replaceChildren(nb); nb.focus({ preventScroll: true });
+      kbHandler = e => { if (e.key === 'Enter') { e.preventDefault(); next(); } };
+    }
+    function next() { kbHandler = null; sess.cancel = null; AU.stop(); cleanup(); resolve(lastOk); }
+    if (q.mode === 'type') {
+      const inp = h('input', { class: 'inp ko', type: 'text', lang: 'ko', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': '答え' });
+      const submit = () => { if (answered) return; const v = normKo(inp.value); if (!v) return; inp.disabled = true; finish((q.accept || [q.answer]).some(a => normKo(a) === v)); };
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submit(); } });
+      body.append(
+        q.au ? h('button', { class: 'play', on: { click: () => { AU.clip(q.au, q.text); } } }, '▶ 再生') : h('div', { class: 'stem' }, q.stem),
+        inp, h('button', { class: 'btn primary', style: 'margin-top:10px', on: { click: submit } }, '決定'));
+      if (!q.au) setTimeout(() => { try { inp.focus(); } catch (e) {} }, 60);
+    } else {
+      const canRec = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+      const recBtn = h('button', { class: 'chip', on: { click: toggleRec } }, '● 録音');
+      const mineBtn = h('button', { class: 'chip', hidden: true, on: { click: () => { if (recUrl) { AU.stop(); mine.src = recUrl; mine.play().catch(() => {}); } } } }, '▶ 自分の声');
+      async function toggleRec() {
+        if (mr && mr.state === 'recording') { mr.stop(); return; }
+        try {
+          AU.stop();
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const chunks = []; mr = new MediaRecorder(stream);
+          mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+          mr.onstop = () => { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } if (recUrl) URL.revokeObjectURL(recUrl); if (chunks.length) { recUrl = URL.createObjectURL(new Blob(chunks, { type: mr.mimeType || 'audio/mp4' })); mineBtn.hidden = false; } recBtn.textContent = '● 録音'; };
+          mr.start(); recBtn.textContent = '■ 停止';
+        } catch (e) { recBtn.remove(); }
+      }
+      body.append(
+        h('div', { class: 'row spread', style: 'align-items:flex-start' }, h('div', { style: 'min-width:0;flex:1' }, tapText(q.text, null, 'stem')), spkBtn(q.au, q.text, 'お手本を聞く')),
+        h('div', { class: 'row wrap', style: 'margin-top:12px' }, canRec ? recBtn : null, mineBtn),
+        h('div', { class: 'grid4', style: 'margin-top:14px' },
+          h('button', { class: 'btn', on: { click: () => finish(false) } }, 'もう少し'),
+          h('button', { class: 'btn primary', style: 'width:auto', on: { click: () => finish(true) } }, '言えた')));
+    }
+    view(
+      h('div', { class: 'row spread' },
+        h('button', { class: 'btn', on: { click: () => quit(sess) } }, '← やめる'),
+        h('span', { class: 'q-kind' }, KIND_LABEL[set.kind] + '　' + (qi + 1) + '/' + set.questions.length)),
+      segs,
+      h('div', { class: 'card' }, body, fb, nextWrap));
+  });
+}
+const sentVocab = () => VOCAB.filter(v => v.exKo && v.exAu);
+function freeQs(kind, level) {
+  const pick = (pre, list, n) => pickByLevel(list.map(v => ({ id: pre + v.id, lv: v.lv, v })), n, level, new Set()).map(x => x.v);
+  const base = v => ({ kind: 'vocab', id: v.id, point: v.ko });
+  if (kind === 'speak') {
+    return pick('s:', sentVocab(), 4).map(v => Object.assign(base(v), { type: 'speak', mode: 'speak', stem: v.exKo, text: v.exKo, au: v.exAu, answer: v.exKo, explain: v.exJa, noWeak: true }));
+  }
+  const ws = pick('w:', VOCAB, 2).map(v => Object.assign(base(v), { type: 'wv', mode: 'type', stem: v.ja, answer: v.ko, accept: VOCAB.filter(x => x.ja === v.ja).map(x => x.ko), explain: '', ex: { ko: v.exKo, ja: v.exJa, au: v.exAu } }));
+  const ds = pick('d:', sentVocab(), 2).map(v => Object.assign(base(v), { type: 'dict', mode: 'type', stem: v.exKo, text: v.exKo, au: v.exAu, answer: v.exKo, accept: [v.exKo], explain: v.exJa, noWeak: true }));
+  return shuffle([...ws, ...ds]);
 }
 
 /* ---------- synonym corner ---------- */
@@ -829,6 +908,9 @@ function renderHome() {
           h('button', { class: 'btn primary', on: { click: runLearn } }, '新しい単語を5語覚える'))
         : h('div', null,
           h('p', { class: 'muted', style: 'margin:0' }, '語彙の問題をあと ' + (NEW_UNLOCK - va) + ' 問で開きます'))),
+    h('div', { class: 'grid4' },
+      h('button', { class: 'btn', on: { click: start(['write'], false) } }, '書く'),
+      h('button', { class: 'btn', on: { click: start(['speak'], false) } }, '話す')),
     h('button', { class: 'btn', on: { click: start(['syn'], false) } }, '類義語'),
     h('div', { class: 'grid4' }, h('button', { class: 'btn', on: { click: renderNote } }, h('span', null, '間違いノート', h('br'), h('span', { class: 'muted small' }, weakN + '件'))), h('button', { class: 'btn', on: { click: () => renderBook(false) } }, h('span', null, '単語帳', h('br'), h('span', { class: 'muted small' }, Object.keys(state.book).length + '語　★' + Object.values(state.book).filter(b => b.mark).length)))),
     h('div', { class: 'card' }, h('h2', null, '難しさ'),
