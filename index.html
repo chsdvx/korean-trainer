@@ -146,7 +146,7 @@ function h(tag, attrs, ...kids) {
 function view(...nodes) { $app.replaceChildren(...nodes.flat().filter(Boolean)); window.scrollTo(0, 0); }
 
 const LV = { 1: '4級やさしめ', 2: '4級', 3: '4級上位', 4: '5級', 5: '5〜6級' };
-const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', weak: '苦手の復習', learn: '新出単語' };
+const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', syn: '類義語', weak: '苦手の復習', learn: '新出単語' };
 const NEW_UNLOCK = 20;   // vocab answers needed before the new-word corner opens
 
 /* ---------- state (localStorage only) ---------- */
@@ -199,15 +199,16 @@ function estVocabLevel() {
 function markDaySet() { const T = TODAY(); (state.days[T] || (state.days[T] = { sets: 0, q: 0, c: 0 })).sets++; }
 
 /* ---------- bank ---------- */
-let BANK = null, VOCAB = [], GRAM = [], LISTEN = [];
+let BANK = null, VOCAB = [], GRAM = [], LISTEN = [], SYN = [];
 async function loadBank() {
   const r = await fetch('bank.json', { cache: 'no-cache' });
   BANK = await r.json();
   VOCAB = BANK.vocab.map(([ko, ja, lv, note, exKo, exJa, au, exAu, hanja]) => ({ id: 'v:' + ko, ko, ja, lv, note: note || '', exKo, exJa, au, exAu, hanja: hanja || '' }));
   GRAM = BANK.grammar.map(g => ({ id: 'g:' + g.s, g, lv: g.lv }));
   LISTEN = BANK.listen.map(it => ({ id: 'l:' + it.title, it, lv: it.lv }));
+  SYN = (BANK.syn || []).map(g => ({ id: 'y:' + g.id, g, lv: 2 }));
 }
-const ALL_IDS = () => new Set([...VOCAB, ...GRAM, ...LISTEN].map(x => x.id));
+const ALL_IDS = () => new Set([...VOCAB, ...GRAM, ...LISTEN, ...SYN].map(x => x.id));
 const baseId = id => id.split(':').slice(0, 2).join(':');
 
 function pickByLevel(list, n, level, exclude) {
@@ -230,7 +231,8 @@ function mkQ(raw, kind, extra) {
 /* a missed item comes back as a related but different question: the next form in the rotation */
 const VSEQ = ['ko2ja', 'ja2ko', 'exja'];
 const nextForm = (seq, cur) => seq[(Math.max(0, seq.indexOf(cur)) + 1) % seq.length];
-const KO_OPT = ['ja2ko', 'grammar', 'galt', 'gpoint'], KO_STEM = ['ko2ja', 'exja', 'grammar', 'galt', 'gpoint'];
+const KO_OPT = ['ja2ko', 'grammar', 'galt', 'gpoint', 'ynote'], KO_STEM = ['ko2ja', 'exja', 'grammar', 'galt', 'gpoint', 'yko'];
+const YSEQ = ['ynote', 'yko'];
 function vocabQ(v, dir, review) {
   const isV = s => s.endsWith('다');
   const all = VOCAB.filter(x => x.id !== v.id && isV(x.ko) === isV(v.ko));
@@ -268,6 +270,20 @@ function gramQ(x, review, form) {
   if (review) q.reviewKey = x.id;
   return q;
 }
+function synQ(x, k, form, review) {
+  const ws = x.g.words, w = ws[k];
+  const others = shuffle(SYN.filter(y => y.id !== x.id).flatMap(y => y.g.words));
+  const mates = ws.filter((_, i) => i !== k);
+  const id = x.id + ':' + k, lab = z => z[1] + '：' + z[2];
+  let q;
+  if (form === 'ynote') q = mkQ({ type: 'ynote', stem: lab(w), answer: w[0], distractors: [...mates.map(z => z[0]), ...others.map(z => z[0])], point: w[0], explain: '', id }, 'syn');
+  else q = mkQ({ type: 'yko', stem: w[0], answer: lab(w), distractors: [...mates.map(lab), ...others.map(lab)], point: w[0], explain: '', id }, 'syn', { au: w[5] });
+  q.explain = ws.map(z => z[0] + '＝' + z[1]).join('／');
+  q.ex = { ko: w[3], ja: w[4], au: w[6] };
+  if (review) q.reviewKey = id;
+  return q;
+}
+function synPick(g) { return shuffle(g.g.words.map((_, i) => i)).slice(0, 2); }
 function gramSeq(x) { return ['grammar', x.g.alt && x.g.alt.s ? 'galt' : null, 'gpoint'].filter(Boolean); }
 const roleOf = (it, spk) => { const r = it.roles || ['女性', '男性']; return spk === 'A' ? r[0] : spk === 'B' ? r[1] : ''; };
 function listenQs(x, weakIds) {
@@ -307,6 +323,7 @@ function buildSet(kind, level, weakOnly) {
     ws.forEach(w => {
       if (w.kind === 'vocab') { const v = VOCAB.find(x => x.id === w.itemId); if (v) qs.push(vocabQ(v, nextForm(VSEQ, w.dir), true)); }
       else if (w.kind === 'grammar') { const g = GRAM.find(x => x.id === w.itemId); if (g) qs.push(gramQ(g, true, nextForm(gramSeq(g), w.dir))); }
+      else if (w.kind === 'syn') { const x = SYN.find(y => y.id === baseId(w.itemId)); if (x) qs.push(synQ(x, Number(w.itemId.split(':').pop()), nextForm(YSEQ, w.dir), true)); }
       else { const b = baseId(w.itemId); if (!lw.has(b)) lw.set(b, new Set()); lw.get(b).add(w.id); }
     });
     lw.forEach((ids, b) => { const x = LISTEN.find(y => y.id === b); if (x) qs.push(...listenQs(x, ids)); });
@@ -327,6 +344,13 @@ function buildSet(kind, level, weakOnly) {
     const fresh = pickByLevel(GRAM, 4 - due.length, level, new Set(due.map(x => x.id)));
     const forms = {}; dws.forEach(w => { const x = GRAM.find(y => y.id === w.itemId); if (x) forms[x.id] = nextForm(gramSeq(x), w.dir); });
     return { kind, questions: shuffle([...due.map(x => gramQ(x, true, forms[x.id])), ...fresh.map(x => gramQ(x, false))]), notice: '' };
+  }
+  if (kind === 'syn') {
+    const dws = dueWeak('syn', 2, false);
+    const rq = dws.map(w => { const x = SYN.find(y => y.id === baseId(w.itemId)); return x ? synQ(x, Number(w.itemId.split(':').pop()), nextForm(YSEQ, w.dir), true) : null; }).filter(Boolean);
+    const groups = pickByLevel(SYN, 3, level, new Set());
+    const qs = groups.flatMap(g => synPick(g).map((k, i) => synQ(g, k, YSEQ[i % 2], false)));
+    return { kind, questions: [...shuffle(qs), ...rq], cards: groups, notice: '' };
   }
   const dueW = dueWeak('listen', 6, false), dueL = [...new Set(dueW.map(w => baseId(w.itemId)))].slice(0, 2);
   const weakOf = b => new Set(Object.values(state.weak).filter(w => w.kind === 'listen' && baseId(w.itemId) === b).map(w => w.id));
@@ -482,6 +506,7 @@ async function runSession(plan, weakOnly) {
   const totalQ = sets.reduce((s, x) => s + x.questions.length, 0);
   for (let si = 0; si < sets.length; si++) {
     const set = sets[si]; let setC = 0;
+    if (set.cards) { for (let ci = 0; ci < set.cards.length; ci++) { const r = await showSynCard(set.cards[ci], ci, set.cards.length); if (r === null || sess.aborted) { quit(sess); return; } } }
     for (let qi = 0; qi < set.questions.length; qi++) {
       const q = set.questions[qi];
       const ok = await askQuestion({ sess, set, q, si, qi, totalQ });
@@ -570,6 +595,24 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
         h('div', { class: 'opts' }, optBtns),
         fb, scriptBox, nextWrap)
     );
+  });
+}
+
+/* ---------- synonym corner ---------- */
+function showSynCard(x, i, n) {
+  return new Promise(resolve => {
+    kbHandler = null; AU.cb = null;
+    view(
+      h('div', { class: 'row spread' },
+        h('button', { class: 'btn', on: { click: () => { AU.stop(); resolve(null); } } }, '← やめる'),
+        h('span', { class: 'q-kind' }, '類義語　' + (i + 1) + '/' + n)),
+      h('div', { class: 'card' }, x.g.words.map(w => h('div', { class: 'bk' },
+        spkBtn(w[5], w[0], '単語を聞く'),
+        h('div', { style: 'flex:1;min-width:0' },
+          h('div', { class: 'row', style: 'align-items:baseline;gap:8px;flex-wrap:wrap' }, h('span', { class: 'ko', style: 'font-size:20px;font-weight:700' }, w[0]), h('span', null, w[1])),
+          h('div', { class: 'muted small' }, w[2]),
+          h('div', { style: 'margin-top:4px' }, tapText(w[3], w[4]), h('div', { class: 'ja muted small' }, w[4])))))),
+      h('button', { class: 'btn primary', on: { click: () => { AU.stop(); resolve(true); } } }, i === n - 1 ? '問題へ' : '次へ'));
   });
 }
 
@@ -683,6 +726,7 @@ function noteEntry(w) {
     const x = GRAM.find(y => y.id === w.itemId); if (!x) return null;
     return { head: x.g.s.replace(/（[\s　]*）/, '【' + x.g.a + '】'), ko: true, ans: x.g.p, exp: x.g.e };
   }
+  if (w.kind === 'syn') { const sx = SYN.find(y => y.id === baseId(w.itemId)); if (!sx) return null; const wd = sx.g.words[Number(w.itemId.split(':').pop())]; if (!wd) return null; return { head: wd[0] + '　' + wd[1], ko: true, ans: wd[2], exp: sx.g.words.map(z => z[0]).join(' / '), ex: { ko: wd[3], ja: wd[4] } }; }
   const b = baseId(w.itemId), x = LISTEN.find(y => y.id === b); if (!x) return null;
   const r = x.it.qs[Number(w.itemId.split(':').pop())]; if (!r) return null;
   const m = x.it.roles ? null : null;
@@ -785,6 +829,7 @@ function renderHome() {
           h('button', { class: 'btn primary', on: { click: runLearn } }, '新しい単語を5語覚える'))
         : h('div', null,
           h('p', { class: 'muted', style: 'margin:0' }, '語彙の問題をあと ' + (NEW_UNLOCK - va) + ' 問で開きます'))),
+    h('button', { class: 'btn', on: { click: start(['syn'], false) } }, '類義語'),
     h('div', { class: 'grid4' }, h('button', { class: 'btn', on: { click: renderNote } }, h('span', null, '間違いノート', h('br'), h('span', { class: 'muted small' }, weakN + '件'))), h('button', { class: 'btn', on: { click: () => renderBook(false) } }, h('span', null, '単語帳', h('br'), h('span', { class: 'muted small' }, Object.keys(state.book).length + '語　★' + Object.values(state.book).filter(b => b.mark).length)))),
     h('div', { class: 'card' }, h('h2', null, '難しさ'),
       ['vocab', 'listen', 'grammar'].map(k => h('div', { class: 'row spread', style: 'margin-top:6px' },
