@@ -158,6 +158,10 @@ function loadState() {
     const s = JSON.parse(localStorage.getItem(LS) || 'null');
     if (s) {
       state = Object.assign(defState(), s);
+      for (const k of Object.keys(state.book || {})) {
+        const b = state.book[k];
+        if (k.startsWith('t:')) { const ko = stripParticle(b.ko); if (ko !== b.ko) { delete state.book[k]; b.ko = ko; b.id = 't:' + ko; state.book[b.id] = Object.assign(state.book[b.id] || {}, b); } }
+      }
       state.kl = Object.assign({ vocab: 2, listen: 2, grammar: 1 }, s.kl || {});
       if (Array.isArray(s.seen)) { state.seenAt = {}; s.seen.forEach((id, i) => { state.seenAt[id] = i; }); state.n = s.seen.length; delete state.seen; }
     }
@@ -363,6 +367,11 @@ function recordAnswer(q, ok) {
 }
 
 /* ---------- word book + tap-to-look-up ---------- */
+const PARTICLES = ['에서는', '에서도', '으로는', '으로도', '이라고', '에서', '에게', '한테', '부터', '까지', '보다', '처럼', '으로', '이나', '라고', '께서', '에는', '에도', '은', '는', '이', '가', '을', '를', '에', '도', '만', '의', '와', '과', '로', '나', '랑', '께'];
+function stripParticle(w) {
+  for (const p of PARTICLES) if (w.length - p.length >= 2 && w.endsWith(p)) return w.slice(0, -p.length);
+  return w;
+}
 let VIDX = null;
 function lookup(w) {
   if (!VIDX) {
@@ -392,19 +401,19 @@ function tapText(text, ctxJa, extraClass) {
   text.split(/(\s+)/).forEach(t => {
     const w = t.replace(/[.,?!"'“”‘’…~()（）「」]/g, '');
     if (!t.trim() || !w) { wrap.append(t); return; }
-    const v = lookup(w), key = keyOf(w, v);
+    const v = lookup(w), bare = v ? w : stripParticle(w), key = keyOf(bare, v);
     const s = h('span', { class: 'tk' + (state.book[key] && state.book[key].mark ? ' mk' : ''), role: 'button', tabindex: '0', 'data-k': key });
     s.textContent = t;
     const act = () => {
       if (last === s) {
-        const b = state.book[key] || bookAdd(v ? v : { ko: w, ja: '', exKo: text, exJa: ctxJa || '' }, 'tap');
+        const b = state.book[key] || bookAdd(v ? v : { ko: bare, ja: '', exKo: text, exJa: ctxJa || '' }, 'tap');
         b.mark = !b.mark; save();
         spans.forEach(x => { if (x.dataset.k === key) x.classList.toggle('mk', b.mark); });
         bar.textContent = b.mark ? '★ 単語帳に「知らない単語」として印をつけました（もう一度タップで外す）' : '印を外しました';
       } else {
         if (last) last.classList.remove('on');
         last = s; s.classList.add('on');
-        bar.textContent = v ? v.ko + '＝' + v.ja + '　（もう一度タップで★印）' : '「' + w + '」は辞書データにありません。　（もう一度タップで★印を残す）';
+        bar.textContent = v ? v.ko + '＝' + v.ja + '　（もう一度タップで★印）' : '「' + bare + '」は辞書データにありません。　（もう一度タップで★印を残す）';
       }
     };
     s.addEventListener('click', act);
