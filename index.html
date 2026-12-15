@@ -94,9 +94,19 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .script .l{display:flex;gap:10px}
 .script .s{flex:none;min-width:22px;height:22px;padding:0 7px;border-radius:6px;background:var(--soft);font-size:12px;display:grid;place-items:center;color:var(--muted);margin-top:3px;white-space:nowrap}
 .script .ja{font-size:13px;color:var(--muted)}
+.tk{border-bottom:1px dotted var(--muted);cursor:pointer;border-radius:3px;padding:0 1px}
+.tk.on{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.tk.mk{background:color-mix(in srgb,#f2b705 38%,transparent)}
+.tk.mk::after{content:"★";font-size:.7em;color:#b8860b;margin-left:1px}
+.tapbar{min-height:1.6em;margin-top:4px}
+.bk{display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding:12px 0}
+.bk:first-child{border-top:0}
+.star{flex:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:20px;line-height:1;padding:0;color:var(--muted)}
+.star[aria-pressed="true"]{background:color-mix(in srgb,#f2b705 38%,var(--surface));color:#b8860b;border-color:#d6a400}
 .notice{font-size:13px;color:var(--muted);background:var(--soft);border-radius:8px;padding:8px 10px}
 .mis{border-top:1px solid var(--line);padding:10px 0}
 .mis:first-child{border-top:0}
+.x18{font-size:18px}
 .word{font-size:36px;font-weight:700;line-height:1.3;text-align:center;margin:8px 0;overflow-wrap:anywhere}
 .mean{font-size:22px;font-weight:600;text-align:center}
 summary{cursor:pointer;color:var(--muted);font-size:14px}
@@ -140,7 +150,7 @@ const NEW_UNLOCK = 20;   // vocab answers needed before the new-word corner open
 
 /* ---------- state (localStorage only) ---------- */
 const LS = 'ko-trainer-pwa-v1';
-const defState = () => ({ v: 2, level: 2, hi: 0, lo: 0, rate: 1, days: {}, weak: {}, mastered: 0, learned: 0, history: [], seenAt: {}, n: 0, vstat: {}, known: {}, total: { q: 0, c: 0 } });
+const defState = () => ({ v: 2, level: 2, hi: 0, lo: 0, rate: 1, days: {}, weak: {}, mastered: 0, learned: 0, history: [], seenAt: {}, n: 0, vstat: {}, known: {}, book: {}, total: { q: 0, c: 0 } });
 let state = defState();
 function loadState() {
   try {
@@ -335,6 +345,7 @@ function recordAnswer(q, ok) {
     if (q.kind === 'vocab' && q.lv) { const s = state.vstat[q.lv] || (state.vstat[q.lv] = { q: 0, c: 0 }); s.q++; if (ok) s.c++; }
   }
   const key = q.id, w = state.weak[key];
+  if (!ok && q.kind === 'vocab') { const vv = VOCAB.find(x => x.id === q.id); if (vv) bookAdd(vv, 'miss'); }
   if (!ok) {
     if (w) { w.wrong++; w.streak = 0; w.due = addDays(T, 1); w.last = T; w.dir = q.type; w.src = null; }
     else state.weak[key] = { id: key, itemId: key, kind: q.kind, point: q.point, dir: q.type, wrong: 1, streak: 0, due: addDays(T, 1), last: T, src: null };
@@ -347,6 +358,58 @@ function recordAnswer(q, ok) {
     else rw.due = addDays(T, [3, 7][rw.streak - 1] || 7);
   }
   save();
+}
+
+/* ---------- word book + tap-to-look-up ---------- */
+let VIDX = null;
+function lookup(w) {
+  if (!VIDX) {
+    VIDX = [];
+    VOCAB.forEach(v => {
+      const ks = new Set();
+      if (v.ko.endsWith('다')) { const st = v.ko.slice(0, -1); ks.add(st); if (st.length >= 3) ks.add(st.slice(0, -1)); } else ks.add(v.ko);
+      ks.forEach(k => { if (k.length >= 2) VIDX.push([k, v]); });
+    });
+    VIDX.sort((a, b) => b[0].length - a[0].length);
+  }
+  const hit = VIDX.find(([k]) => w.startsWith(k));
+  return hit ? hit[1] : null;
+}
+function bookAdd(e, src) {
+  const k = e.id || ('t:' + e.ko);
+  let b = state.book[k];
+  if (!b) b = state.book[k] = { id: k, ko: e.ko, ja: e.ja || '', exKo: e.exKo || '', exJa: e.exJa || '', au: e.au || null, exAu: e.exAu || null, added: TODAY(), src, mark: false };
+  save(); return b;
+}
+function tapText(text, ctxJa, extraClass) {
+  const bar = h('div', { class: 'tapbar muted small' });
+  const wrap = h('div', { class: 'ko ' + (extraClass || '') });
+  let last = null;
+  const keyOf = (w, v) => v ? v.id : 't:' + w;
+  const spans = [];
+  text.split(/(\s+)/).forEach(t => {
+    const w = t.replace(/[.,?!"'“”‘’…~()（）「」]/g, '');
+    if (!t.trim() || !w) { wrap.append(t); return; }
+    const v = lookup(w), key = keyOf(w, v);
+    const s = h('span', { class: 'tk' + (state.book[key] && state.book[key].mark ? ' mk' : ''), role: 'button', tabindex: '0', 'data-k': key });
+    s.textContent = t;
+    const act = () => {
+      if (last === s) {
+        const b = state.book[key] || bookAdd(v ? v : { ko: w, ja: '', exKo: text, exJa: ctxJa || '' }, 'tap');
+        b.mark = !b.mark; save();
+        spans.forEach(x => { if (x.dataset.k === key) x.classList.toggle('mk', b.mark); });
+        bar.textContent = b.mark ? '★ 単語帳に「知らない単語」として印をつけました（もう一度タップで外す）' : '印を外しました';
+      } else {
+        if (last) last.classList.remove('on');
+        last = s; s.classList.add('on');
+        bar.textContent = v ? v.ko + '＝' + v.ja + '　（もう一度タップで★印）' : '「' + w + '」は辞書データにありません。　（もう一度タップで★印を残す）';
+      }
+    };
+    s.addEventListener('click', act);
+    s.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+    spans.push(s); wrap.append(s);
+  });
+  return h('div', null, wrap, bar);
 }
 
 /* ---------- audio (pre-rendered voices; device voice as fallback) ---------- */
@@ -438,7 +501,7 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       if (!item || !scriptOpen) return;
       scriptBox.append(h('div', { class: 'script' }, item.lines.map(l => h('div', { class: 'l' },
         item.kind === 'dialogue' ? h('span', { class: 's' }, l.who) : null,
-        h('div', null, h('div', { class: 'ko' }, l.text), l.ja ? h('div', { class: 'ja' }, l.ja) : null)))));
+        h('div', null, tapText(l.text, l.ja), l.ja ? h('div', { class: 'ja' }, l.ja) : null)))));
     }
     let audio = null;
     if (item) {
@@ -465,7 +528,7 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       fb.replaceChildren(h('div', { class: 'fb ' + (ok ? 'good' : 'bad') },
         ok ? h('b', { class: 'g' }, '正解') : h('div', null, h('b', { class: 'b' }, '不正解'), '　正解：' + q.answer),
         q.explain ? h('p', null, q.explain) : null,
-        q.ex && q.ex.ko ? h('div', { class: 'ex' }, spkBtn(q.ex.au, q.ex.ko, '例文を聞く'), h('div', null, h('div', { class: 'ko' }, q.ex.ko), h('div', { class: 'ja' }, q.ex.ja))) : null,
+        q.ex && q.ex.ko ? h('div', { class: 'ex' }, spkBtn(q.ex.au, q.ex.ko, '例文を聞く'), h('div', null, tapText(q.ex.ko, q.ex.ja), h('div', { class: 'ja' }, q.ex.ja))) : null,
         q.reviewKey ? h('p', { class: 'muted small' }, '復習項目') : null));
       if (item && q.itemLast && ctrl.openScript) { AU.stop(); ctrl.openScript(); }
       const last = (si === sess.plan.length - 1) && (qi === set.questions.length - 1);
@@ -509,7 +572,7 @@ function showCard(w, i, n) {
       detail.append(
         h('div', { class: 'mean' }, w.ja),
         w.note ? h('p', { class: 'muted', style: 'text-align:center;margin:6px 0 0' }, w.note) : null,
-        h('div', { class: 'ex' }, spkBtn(w.exAu, w.exKo, '例文を聞く'), h('div', null, h('div', { class: 'ko', style: 'font-size:18px' }, w.exKo), h('div', { class: 'ja' }, w.exJa))));
+        h('div', { class: 'ex' }, spkBtn(w.exAu, w.exKo, '例文を聞く'), h('div', null, tapText(w.exKo, w.exJa, 'x18'), h('div', { class: 'ja' }, w.exJa))));
       choose.append(h('div', { class: 'grid4', style: 'margin-top:14px' },
         h('button', { class: 'btn', on: { click: () => { AU.stop(); resolve('know'); } } }, 'もう知っていた'),
         h('button', { class: 'btn primary', style: 'width:auto', on: { click: () => { AU.stop(); resolve('learn'); } } }, '覚える')));
@@ -534,7 +597,7 @@ async function runLearn() {
     const r = await showCard(words[i], i, words.length);
     if (r === null) { renderHome(); return; }
     state.seenAt[words[i].id] = state.n;
-    if (r === 'know') state.known[words[i].id] = 1; else picks.push(words[i]);
+    if (r === 'know') state.known[words[i].id] = 1; else { picks.push(words[i]); bookAdd(words[i], 'learn'); }
     save();
   }
   let ok = 0;
@@ -613,6 +676,31 @@ function renderResult(sess, msg) {
   );
 }
 
+/* ---------- word book ---------- */
+const SRC_LABEL = { learn: '新出単語で覚えた', miss: '問題で間違えた', tap: 'タップで印をつけた' };
+function renderBook(onlyMark) {
+  AU.stop(); kbHandler = null; AU.cb = null;
+  const all = Object.values(state.book).sort((a, b) => (b.added > a.added ? 1 : b.added < a.added ? -1 : 0));
+  const marked = all.filter(b => b.mark).length;
+  const list = onlyMark ? all.filter(b => b.mark) : all;
+  view(
+    h('div', { class: 'row spread' }, h('button', { class: 'btn', on: { click: renderHome } }, '← ホーム'), h('span', { class: 'q-kind' }, '単語帳　' + all.length + '語　★' + marked)),
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'chip', 'aria-pressed': String(!onlyMark), on: { click: () => renderBook(false) } }, 'すべて'),
+      h('button', { class: 'chip', 'aria-pressed': String(!!onlyMark), on: { click: () => renderBook(true) } }, '★印のみ')),
+    list.length ? h('div', { class: 'card' }, list.map(b => h('div', { class: 'bk' },
+      h('button', { class: 'star', 'aria-pressed': String(!!b.mark), 'aria-label': '知らない単語の印', on: { click: () => { b.mark = !b.mark; save(); renderBook(onlyMark); } } }, '★'),
+      h('div', { style: 'flex:1;min-width:0' },
+        h('div', { class: 'row spread', style: 'align-items:flex-start' },
+          h('div', null, h('div', { class: 'ko', style: 'font-size:20px;font-weight:700' }, b.ko), h('div', null, b.ja || '意味は未登録（下の例文で確認）')),
+          b.au ? spkBtn(b.au, b.ko, '単語を聞く') : null),
+        b.exKo ? h('div', { style: 'margin-top:6px' }, tapText(b.exKo, b.exJa), h('div', { class: 'ja muted small' }, b.exJa || '')) : null,
+        h('div', { class: 'row spread', style: 'margin-top:4px' },
+          h('span', { class: 'muted small' }, b.added + '　' + (SRC_LABEL[b.src] || '')),
+          h('button', { class: 'chip', on: { click: () => { delete state.book[b.id]; save(); renderBook(onlyMark); } } }, '削除'))))))
+    : h('div', { class: 'card' }, h('p', { class: 'muted', style: 'margin:0' }, onlyMark ? '★印をつけた単語はまだありません。例文の単語を、意味が出たあともう一度タップすると印が残ります。' : 'まだ単語がありません。新出単語で覚えた単語、問題で間違えた単語、例文でタップして印をつけた単語が、ここに溜まります。')));
+}
+
 /* ---------- home ---------- */
 function ring(done, goal) {
   const r = 30, c = 2 * Math.PI * r, f = Math.min(1, done / goal);
@@ -678,6 +766,7 @@ function renderHome() {
           h('button', { class: 'btn primary', on: { click: runLearn } }, '新しい単語を5語覚える'))
         : h('div', null,
           h('p', { class: 'muted', style: 'margin:0' }, '語彙の問題をあと ' + (NEW_UNLOCK - va) + ' 問解くと開きます。解いた結果から、いまの語彙レベルを推定して、ちょうどいい単語を出します。'))),
+    h('button', { class: 'btn', on: { click: () => renderBook(false) } }, '単語帳（' + Object.keys(state.book).length + '語・★' + Object.values(state.book).filter(b => b.mark).length + '）'),
     h('div', { class: 'card' },
       h('div', { class: 'row spread' },
         h('span', { class: 'muted' }, '難易度 Lv' + state.level + '（' + LV[state.level] + '）'),
