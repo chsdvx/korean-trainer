@@ -47,7 +47,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;width:100%;padding:14px}
 .btn.primary:hover{filter:brightness(1.07)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:14px;min-height:36px}
+.chip{white-space:nowrap;flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:14px;min-height:36px}
 .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .chip:disabled{opacity:.45}
 .grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
@@ -777,14 +777,14 @@ function renderHome() {
       h('h2', null, '新出単語'),
       unlocked
         ? h('div', null,
-          h('p', { class: 'muted', style: 'margin:0 0 10px' }, '語彙レベルの目安：Lv' + estVocabLevel() + '（' + LV[estVocabLevel()] + '）。そのすぐ上の単語を5語ずつ、意味・例文・音声つきで覚えます。習得 ' + state.learned + '語。'),
+          h('p', { class: 'muted', style: 'margin:0 0 10px' }, 'いまの語彙レベルのすぐ上の単語を、5語ずつ覚えます。習得 ' + state.learned + '語。'),
           h('button', { class: 'btn primary', on: { click: runLearn } }, '新しい単語を5語覚える'))
         : h('div', null,
           h('p', { class: 'muted', style: 'margin:0' }, '語彙の問題をあと ' + (NEW_UNLOCK - va) + ' 問解くと開きます。解いた結果から、いまの語彙レベルを推定して、ちょうどいい単語を出します。'))),
-    h('div', { class: 'grid4' }, h('button', { class: 'btn', on: { click: renderNote } }, '間違いノート（' + weakN + '件）'), h('button', { class: 'btn', on: { click: () => renderBook(false) } }, '単語帳（' + Object.keys(state.book).length + '語・★' + Object.values(state.book).filter(b => b.mark).length + '）')),
+    h('div', { class: 'grid4' }, h('button', { class: 'btn', on: { click: renderNote } }, h('span', null, '間違いノート', h('br'), h('span', { class: 'muted small' }, weakN + '件'))), h('button', { class: 'btn', on: { click: () => renderBook(false) } }, h('span', null, '単語帳', h('br'), h('span', { class: 'muted small' }, Object.keys(state.book).length + '語　★' + Object.values(state.book).filter(b => b.mark).length)))),
     h('div', { class: 'card' }, h('h2', null, '難しさ'),
       ['vocab', 'listen', 'grammar'].map(k => h('div', { class: 'row spread', style: 'margin-top:6px' },
-        h('span', null, KIND_NAME[k] + '　Lv' + state.kl[k] + '（' + LV[state.kl[k]] + '）'),
+        h('span', null, KIND_NAME[k] + '　Lv' + state.kl[k]),
         h('div', { class: 'row' },
           h('button', { class: 'chip', disabled: state.kl[k] <= 1, on: { click: () => { state.kl[k]--; state.kc[k] = { hi: 0, lo: 0 }; save(); renderHome(); } } }, '易しく'),
           h('button', { class: 'chip', disabled: state.kl[k] >= 5, on: { click: () => { state.kl[k]++; state.kc[k] = { hi: 0, lo: 0 }; save(); renderHome(); } } }, '難しく'))))),
