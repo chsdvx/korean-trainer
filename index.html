@@ -203,7 +203,7 @@ let BANK = null, VOCAB = [], GRAM = [], LISTEN = [];
 async function loadBank() {
   const r = await fetch('bank.json', { cache: 'no-cache' });
   BANK = await r.json();
-  VOCAB = BANK.vocab.map(([ko, ja, lv, note, exKo, exJa, au, exAu]) => ({ id: 'v:' + ko, ko, ja, lv, note: note || '', exKo, exJa, au, exAu }));
+  VOCAB = BANK.vocab.map(([ko, ja, lv, note, exKo, exJa, au, exAu, hanja]) => ({ id: 'v:' + ko, ko, ja, lv, note: note || '', exKo, exJa, au, exAu, hanja: hanja || '' }));
   GRAM = BANK.grammar.map(g => ({ id: 'g:' + g.s, g, lv: g.lv }));
   LISTEN = BANK.listen.map(it => ({ id: 'l:' + it.title, it, lv: it.lv }));
 }
@@ -248,7 +248,7 @@ function vocabQ(v, dir, review) {
     ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
     stem = v.ko; answer = v.ja; au = v.au;
   }
-  const q = mkQ({ type: dir, stem, answer, distractors: ds.slice(0, 8), point: v.ko, explain: v.ko + '＝' + v.ja + (v.note ? '。' + v.note : ''), id: v.id }, 'vocab', { lv: v.lv, au, ex, prompt });
+  const q = mkQ({ type: dir, stem, answer, distractors: ds.slice(0, 8), point: v.ko, explain: v.ko + (v.hanja ? '（' + v.hanja + '）' : '') + '＝' + v.ja + (v.note ? '。' + v.note : ''), id: v.id }, 'vocab', { lv: v.lv, au, ex, prompt });
   if (review) q.reviewKey = v.id;
   return q;
 }
@@ -389,7 +389,7 @@ function lookup(w) {
 function bookAdd(e, src) {
   const k = e.id || ('t:' + e.ko);
   let b = state.book[k];
-  if (!b) b = state.book[k] = { id: k, ko: e.ko, ja: e.ja || '', exKo: e.exKo || '', exJa: e.exJa || '', au: e.au || null, exAu: e.exAu || null, added: TODAY(), src, mark: false };
+  if (!b) b = state.book[k] = { id: k, ko: e.ko, ja: e.ja || '', exKo: e.exKo || '', exJa: e.exJa || '', au: e.au || null, exAu: e.exAu || null, hanja: e.hanja || '', added: TODAY(), src, mark: false };
   save(); return b;
 }
 function tapText(text, ctxJa, extraClass) {
@@ -588,6 +588,7 @@ function showCard(w, i, n) {
       reveal.remove();
       detail.append(
         h('div', { class: 'mean' }, w.ja),
+        ...(w.hanja ? [h('div', { style: 'text-align:center;margin-top:4px;font-size:20px' }, '漢字　' + w.hanja)] : []),
         ...(w.note ? [h('p', { class: 'muted', style: 'text-align:center;margin:6px 0 0' }, w.note)] : []),
         h('div', { class: 'ex' }, spkBtn(w.exAu, w.exKo, '例文を聞く'), h('div', null, tapText(w.exKo, w.exJa, 'x18'), h('div', { class: 'ja' }, w.exJa))));
       choose.append(h('div', { class: 'grid4', style: 'margin-top:14px' },
@@ -720,7 +721,7 @@ function renderBook(onlyMark) {
       h('button', { class: 'star', 'aria-pressed': String(!!b.mark), 'aria-label': '知らない単語の印', on: { click: () => { b.mark = !b.mark; save(); renderBook(onlyMark); } } }, '★'),
       h('div', { style: 'flex:1;min-width:0' },
         h('div', { class: 'row spread', style: 'align-items:flex-start' },
-          h('div', null, h('div', { class: 'ko', style: 'font-size:20px;font-weight:700' }, b.ko), h('div', null, b.ja || '意味は未登録（下の例文で確認）')),
+          h('div', null, h('div', { class: 'ko', style: 'font-size:20px;font-weight:700' }, b.ko), h('div', null, (b.ja || '意味は未登録（下の例文で確認）') + (b.hanja ? '　' + b.hanja : ''))),
           b.au ? spkBtn(b.au, b.ko, '単語を聞く') : null),
         b.exKo ? h('div', { style: 'margin-top:6px' }, tapText(b.exKo, b.exJa), h('div', { class: 'ja muted small' }, b.exJa || '')) : null,
         h('div', { class: 'row spread', style: 'margin-top:4px' },
