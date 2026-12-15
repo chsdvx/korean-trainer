@@ -68,7 +68,8 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .bar i{flex:1;height:6px;border-radius:3px;background:var(--soft)}
 .bar i.on{background:var(--accent)}
 .q-kind{font-size:13px;color:var(--muted);font-weight:600}
-.stem{font-size:22px;line-height:1.5;font-weight:600;margin:6px 0 4px;word-break:keep-all;overflow-wrap:anywhere}
+.stem{font-size:22px;line-height:1.5;font-weight:600;margin:6px 0 4px;overflow-wrap:anywhere;line-break:strict}
+.stem.ko,.ko .stem{word-break:keep-all}
 .ko{font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans JP",sans-serif}
 .opts{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .opt{display:flex;gap:12px;align-items:center;text-align:left;width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:13px 14px;min-height:52px;font-size:18px}
@@ -94,11 +95,11 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .script .l{display:flex;gap:10px}
 .script .s{flex:none;min-width:22px;height:22px;padding:0 7px;border-radius:6px;background:var(--soft);font-size:12px;display:grid;place-items:center;color:var(--muted);margin-top:3px;white-space:nowrap}
 .script .ja{font-size:13px;color:var(--muted)}
-.tk{border-bottom:1px dotted var(--muted);cursor:pointer;border-radius:3px;padding:0 1px}
+.tk{cursor:pointer;border-radius:3px}
 .tk.on{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .tk.mk{background:color-mix(in srgb,#f2b705 38%,transparent)}
 .tk.mk::after{content:"★";font-size:.7em;color:#b8860b;margin-left:1px}
-.tapbar{min-height:1.6em;margin-top:4px}
+.tapbar{margin-top:4px}.tapbar:empty{display:none}
 .bk{display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding:12px 0}
 .bk:first-child{border-top:0}
 .star{flex:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:20px;line-height:1;padding:0;color:var(--muted)}
@@ -558,7 +559,7 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
           h('div', { style: 'min-width:0;flex:1' }, (q.type === 'grammar' || q.type === 'galt' || q.type === 'gpoint') ? tapText(q.stem, null, 'stem') : h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem), q.prompt ? h('div', { class: 'muted small' }, q.prompt) : null),
           q.au ? spkBtn(q.au, q.stem, '単語を聞く') : null),
         h('div', { class: 'opts' }, optBtns),
-        fb, nextWrap, scriptBox)
+        fb, scriptBox, nextWrap)
     );
   });
 }
