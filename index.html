@@ -92,7 +92,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .spk.on{background:var(--accent)} .spk.on svg{stroke:var(--accent-ink)}
 .script{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;flex-direction:column;gap:8px}
 .script .l{display:flex;gap:10px}
-.script .s{flex:none;width:22px;height:22px;border-radius:6px;background:var(--soft);font-size:12px;display:grid;place-items:center;color:var(--muted);margin-top:3px}
+.script .s{flex:none;min-width:22px;height:22px;padding:0 7px;border-radius:6px;background:var(--soft);font-size:12px;display:grid;place-items:center;color:var(--muted);margin-top:3px;white-space:nowrap}
 .script .ja{font-size:13px;color:var(--muted)}
 .notice{font-size:13px;color:var(--muted);background:var(--soft);border-radius:8px;padding:8px 10px}
 .mis{border-top:1px solid var(--line);padding:10px 0}
@@ -211,37 +211,62 @@ function mkQ(raw, kind, extra) {
   const options = shuffle([raw.answer, ...ds]);
   return Object.assign({ kind, type: raw.type || '', stem: raw.stem, answer: raw.answer, options, correct: options.indexOf(raw.answer), point: raw.point, explain: raw.explain || '', id: raw.id }, extra || {});
 }
+/* a missed item comes back as a related but different question: the next form in the rotation */
+const VSEQ = ['ko2ja', 'ja2ko', 'exja'];
+const nextForm = (seq, cur) => seq[(Math.max(0, seq.indexOf(cur)) + 1) % seq.length];
+const KO_OPT = ['ja2ko', 'grammar', 'galt', 'gpoint'], KO_STEM = ['ko2ja', 'exja', 'grammar', 'galt', 'gpoint'];
 function vocabQ(v, dir, review) {
   const isV = s => s.endsWith('다');
   const all = VOCAB.filter(x => x.id !== v.id && isV(x.ko) === isV(v.ko));
-  let ds;
+  let ds, stem, answer, prompt = '', au = null, ex = { ko: v.exKo, ja: v.exJa, au: v.exAu };
   if (dir === 'ja2ko') {
     const f = v.ko[0];
     ds = shuffle(all.filter(x => x.ko[0] === f)).concat(shuffle(all.filter(x => x.ko[0] !== f))).map(x => x.ko);
+    stem = v.ja; answer = v.ko;
+  } else if (dir === 'exja') {
+    const pool = VOCAB.filter(x => x.id !== v.id && x.exJa && x.exJa !== v.exJa);
+    ds = shuffle(pool.filter(x => Math.abs(x.lv - v.lv) <= 1)).concat(shuffle(pool)).map(x => x.exJa);
+    stem = v.exKo; answer = v.exJa; au = v.exAu; ex = null;
+    prompt = 'この文の意味は？（「' + v.ko + '」を含む）';
   } else {
     ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
+    stem = v.ko; answer = v.ja; au = v.au;
   }
-  const q = mkQ({ type: dir, stem: dir === 'ja2ko' ? v.ja : v.ko, answer: dir === 'ja2ko' ? v.ko : v.ja, distractors: ds.slice(0, 3), point: v.ko, explain: v.ko + '＝' + v.ja + (v.note ? '。' + v.note : ''), id: v.id }, 'vocab',
-    { lv: v.lv, au: dir === 'ko2ja' ? v.au : null, ex: { ko: v.exKo, ja: v.exJa, au: v.exAu } });
+  const q = mkQ({ type: dir, stem, answer, distractors: ds.slice(0, 8), point: v.ko, explain: v.ko + '＝' + v.ja + (v.note ? '。' + v.note : ''), id: v.id }, 'vocab', { lv: v.lv, au, ex, prompt });
   if (review) q.reviewKey = v.id;
   return q;
 }
-function gramQ(x, review) {
+function gramQ(x, review, form) {
   const g = x.g;
-  const q = mkQ({ type: 'grammar', stem: g.s, answer: g.a, distractors: g.d, point: g.p, explain: g.e, id: x.id }, 'grammar');
+  let q = null;
+  if (form === 'galt' && g.alt && g.alt.s) {
+    q = mkQ({ type: 'galt', stem: g.alt.s, answer: g.alt.a, distractors: g.alt.d, point: g.p, explain: g.e, id: x.id }, 'grammar');
+  } else if (form === 'gpoint') {
+    const blank = /（[\s　]*）/;
+    const ds = shuffle([...new Set(GRAM.filter(y => y.id !== x.id && y.g.p !== g.p).map(y => y.g.p))]).slice(0, 3);
+    if (blank.test(g.s) && ds.length === 3) {
+      q = mkQ({ type: 'gpoint', stem: g.s.replace(blank, g.a), answer: g.p, distractors: ds, point: g.p, explain: g.e, id: x.id }, 'grammar', { prompt: 'この文で使われている文法は？' });
+    }
+  }
+  if (!q) q = mkQ({ type: 'grammar', stem: g.s, answer: g.a, distractors: g.d, point: g.p, explain: g.e, id: x.id }, 'grammar');
   if (review) q.reviewKey = x.id;
   return q;
 }
-function listenQs(x, onlyIds) {
+function gramSeq(x) { return ['grammar', x.g.alt && x.g.alt.s ? 'galt' : null, 'gpoint'].filter(Boolean); }
+const roleOf = (it, spk) => { const r = it.roles || ['女性', '男性']; return spk === 'A' ? r[0] : spk === 'B' ? r[1] : ''; };
+function listenQs(x, weakIds) {
   const it = x.it;
-  const item = { kind: it.k, title: it.title, lines: it.lines.map(l => ({ spk: l[0], text: l[1], ja: l[2], au: l[3] })), plays: 0 };
+  const item = { kind: it.k, title: it.title, roles: it.roles || ['女性', '男性'], lines: it.lines.map(l => ({ spk: l[0], who: roleOf(it, l[0]), text: l[1], ja: l[2], au: l[3] })), plays: 0 };
   let qs = it.qs.map((r, i) => {
     const id = 'l:' + it.title + ':' + i;
-    const q = mkQ({ stem: r.s, answer: r.a, distractors: r.d, point: r.p, explain: r.e, id }, 'listen', { item });
-    if (state.weak[id]) q.reviewKey = id;
-    return q;
+    return mkQ({ stem: r.s, answer: r.a, distractors: r.d, point: r.p, explain: r.e, id }, 'listen', { item });
   });
-  if (onlyIds) qs = qs.filter(q => onlyIds.has(q.id));
+  if (weakIds && weakIds.size) {
+    // review: ask the other question(s) about the same audio; credit goes to the missed one
+    const missed = qs.filter(q => weakIds.has(q.id)), others = qs.filter(q => !weakIds.has(q.id));
+    if (others.length) { others.forEach((q, i) => { q.reviewKey = missed[i % missed.length].id; }); qs = others; }
+    else qs = missed.map(q => Object.assign(q, { reviewKey: q.id }));
+  }
   qs.forEach((q, k) => { q.itemLast = k === qs.length - 1; });
   return qs;
 }
@@ -264,8 +289,8 @@ function buildSet(kind, level, weakOnly) {
   if (weakOnly) {
     const ws = dueWeak(null, 4, true); const qs = []; const lw = new Map();
     ws.forEach(w => {
-      if (w.kind === 'vocab') { const v = VOCAB.find(x => x.id === w.itemId); if (v) qs.push(vocabQ(v, w.dir === 'ko2ja' ? 'ja2ko' : 'ko2ja', true)); }
-      else if (w.kind === 'grammar') { const g = GRAM.find(x => x.id === w.itemId); if (g) qs.push(gramQ(g, true)); }
+      if (w.kind === 'vocab') { const v = VOCAB.find(x => x.id === w.itemId); if (v) qs.push(vocabQ(v, nextForm(VSEQ, w.dir), true)); }
+      else if (w.kind === 'grammar') { const g = GRAM.find(x => x.id === w.itemId); if (g) qs.push(gramQ(g, true, nextForm(gramSeq(g), w.dir))); }
       else { const b = baseId(w.itemId); if (!lw.has(b)) lw.set(b, new Set()); lw.get(b).add(w.id); }
     });
     lw.forEach((ids, b) => { const x = LISTEN.find(y => y.id === b); if (x) qs.push(...listenQs(x, ids)); });
@@ -274,18 +299,21 @@ function buildSet(kind, level, weakOnly) {
   if (kind === 'vocab') {
     const dws = dueWeak('vocab', 2, false);
     const due = dws.map(w => VOCAB.find(x => x.id === w.itemId)).filter(Boolean);
-    const dirs = {}; dws.forEach(w => { dirs[w.itemId] = w.dir === 'ko2ja' ? 'ja2ko' : 'ko2ja'; });
+    const dirs = {}; dws.forEach(w => { dirs[w.itemId] = nextForm(VSEQ, w.dir); });
     const fresh = freshVocab(4 - due.length, level, new Set(due.map(x => x.id)));
     let k = 0;
     const qs = [...due.map(v => vocabQ(v, dirs[v.id], true)), ...fresh.map(v => vocabQ(v, (k++ % 2) ? 'ja2ko' : 'ko2ja', false))];
     return { kind, questions: shuffle(qs), notice: '' };
   }
   if (kind === 'grammar') {
-    const due = dueWeak('grammar', 2, false).map(w => GRAM.find(x => x.id === w.itemId)).filter(Boolean);
+    const dws = dueWeak('grammar', 2, false);
+    const due = dws.map(w => GRAM.find(x => x.id === w.itemId)).filter(Boolean);
     const fresh = pickByLevel(GRAM, 4 - due.length, level, new Set(due.map(x => x.id)));
-    return { kind, questions: shuffle([...due.map(x => gramQ(x, true)), ...fresh.map(x => gramQ(x, false))]), notice: '' };
+    const forms = {}; dws.forEach(w => { const x = GRAM.find(y => y.id === w.itemId); if (x) forms[x.id] = nextForm(gramSeq(x), w.dir); });
+    return { kind, questions: shuffle([...due.map(x => gramQ(x, true, forms[x.id])), ...fresh.map(x => gramQ(x, false))]), notice: '' };
   }
-  const dueL = dueWeak('listen', 2, false).map(w => baseId(w.itemId));
+  const dueW = dueWeak('listen', 6, false), dueL = [...new Set(dueW.map(w => baseId(w.itemId)))].slice(0, 2);
+  const weakOf = b => new Set(Object.values(state.weak).filter(w => w.kind === 'listen' && baseId(w.itemId) === b).map(w => w.id));
   const used = new Set();
   const take = kindName => {
     let x = dueL.map(id => LISTEN.find(y => y.id === id)).find(y => y && y.it.k === kindName && !used.has(y.id));
@@ -294,7 +322,7 @@ function buildSet(kind, level, weakOnly) {
     return x;
   };
   const a = take('dialogue'), b = take('passage');
-  return { kind, questions: [a, b].filter(Boolean).flatMap(x => listenQs(x)), notice: '' };
+  return { kind, questions: [a, b].filter(Boolean).flatMap(x => listenQs(x, dueL.includes(x.id) ? weakOf(x.id) : null)), notice: '' };
 }
 
 /* ---------- weak items ---------- */
@@ -310,10 +338,13 @@ function recordAnswer(q, ok) {
   if (!ok) {
     if (w) { w.wrong++; w.streak = 0; w.due = addDays(T, 1); w.last = T; w.dir = q.type; w.src = null; }
     else state.weak[key] = { id: key, itemId: key, kind: q.kind, point: q.point, dir: q.type, wrong: 1, streak: 0, due: addDays(T, 1), last: T, src: null };
-  } else if (w && q.reviewKey) {
-    w.streak++;
-    if (w.streak >= 3) { delete state.weak[key]; if (w.src === 'new') state.learned++; else state.mastered++; }
-    else w.due = addDays(T, [3, 7][w.streak - 1] || 7);
+    const r = q.reviewKey && q.reviewKey !== key && state.weak[q.reviewKey];
+    if (r) { r.wrong++; r.streak = 0; r.due = addDays(T, 1); r.last = T; r.src = null; }
+  } else if (q.reviewKey && state.weak[q.reviewKey]) {
+    const rw = state.weak[q.reviewKey];
+    rw.streak++; rw.dir = q.type;
+    if (rw.streak >= 3) { delete state.weak[q.reviewKey]; if (rw.src === 'new') state.learned++; else state.mastered++; }
+    else rw.due = addDays(T, [3, 7][rw.streak - 1] || 7);
   }
   save();
 }
@@ -392,8 +423,8 @@ function quit(sess) { sess.aborted = true; if (sess.cancel) sess.cancel(); AU.st
 function askQuestion({ sess, set, q, si, qi, totalQ }) {
   return new Promise(resolve => {
     let answered = false, lastOk = false;
-    const optKo = q.type === 'ja2ko' || q.type === 'grammar';
-    const stemKo = q.type === 'ko2ja' || q.type === 'grammar';
+    const optKo = KO_OPT.includes(q.type);
+    const stemKo = KO_STEM.includes(q.type);
     sess.cancel = () => resolve(null);
     const item = q.item, ctrl = {};
     const optBtns = q.options.map((o, i) => h('button', { class: 'opt', on: { click: () => pick(i) } },
@@ -406,7 +437,7 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       scriptBox.replaceChildren();
       if (!item || !scriptOpen) return;
       scriptBox.append(h('div', { class: 'script' }, item.lines.map(l => h('div', { class: 'l' },
-        item.kind === 'dialogue' ? h('span', { class: 's' }, l.spk) : null,
+        item.kind === 'dialogue' ? h('span', { class: 's' }, l.who) : null,
         h('div', null, h('div', { class: 'ko' }, l.text), l.ja ? h('div', { class: 'ja' }, l.ja) : null)))));
     }
     let audio = null;
@@ -421,6 +452,7 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
       AU.cb = refresh; refresh();
       ctrl.openScript = () => { scriptOpen = true; scriptBtn.textContent = 'スクリプトを隠す'; renderScript(); };
       audio = h('div', { class: 'audio' },
+        item.kind === 'dialogue' ? h('div', { class: 'small' }, '登場人物：', item.roles[0], '（女性の声）と ', item.roles[1], '（男性の声）') : null,
         h('div', { class: 'row wrap' }, playBtn, cnt),
         h('div', { class: 'row wrap' }, h('span', { class: 'muted small' }, '速さ'), rateBtns, scriptBtn));
     } else { AU.cb = null; }
@@ -453,7 +485,7 @@ function askQuestion({ sess, set, q, si, qi, totalQ }) {
         item ? h('div', { class: 'q-kind', style: 'margin-bottom:8px' }, (item.kind === 'dialogue' ? '会話' : '長文') + (item.title ? '：' + item.title : '')) : null,
         audio,
         h('div', { class: 'row spread', style: 'align-items:flex-start' },
-          h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem),
+          h('div', null, h('div', { class: 'stem ' + (stemKo ? 'ko' : '') }, q.stem), q.prompt ? h('div', { class: 'muted small' }, q.prompt) : null),
           q.au ? spkBtn(q.au, q.stem, '単語を聞く') : null),
         h('div', { class: 'opts' }, optBtns),
         fb, nextWrap, scriptBox)
@@ -573,7 +605,7 @@ function renderResult(sess, msg) {
       newlyUnlocked ? h('p', { style: 'margin:8px 0 0' }, '語彙のレベルが分かってきたので、ホームに「新出単語」のコーナーが開きました。') : null),
     sess.wrongs.length ? h('div', { class: 'card' }, h('h2', null, '間違えた問題'),
       sess.wrongs.map(q => h('div', { class: 'mis' },
-        h('div', { class: q.type === 'ja2ko' || q.type === 'grammar' ? 'ko' : '', style: 'font-weight:600' }, q.item ? q.point : q.stem),
+        h('div', { class: KO_OPT.includes(q.type) ? 'ko' : '', style: 'font-weight:600' }, q.item ? q.point : q.stem),
         h('div', { class: 'small' }, '正解：' + q.answer),
         q.explain ? h('div', { class: 'muted small' }, q.explain) : null))) : null,
     h('div', { class: 'card' }, h('h2', null, '難しさはどうでしたか'), adj, adjMsg),
