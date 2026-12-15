@@ -588,7 +588,7 @@ function showCard(w, i, n) {
       reveal.remove();
       detail.append(
         h('div', { class: 'mean' }, w.ja),
-        ...(w.hanja ? [h('div', { style: 'text-align:center;margin-top:4px;font-size:20px' }, '漢字　' + w.hanja)] : []),
+        ...(w.hanja ? [h('div', { style: 'text-align:center;margin-top:4px;font-size:20px' }, w.hanja)] : []),
         ...(w.note ? [h('p', { class: 'muted', style: 'text-align:center;margin:6px 0 0' }, w.note)] : []),
         h('div', { class: 'ex' }, spkBtn(w.exAu, w.exKo, '例文を聞く'), h('div', null, tapText(w.exKo, w.exJa, 'x18'), h('div', { class: 'ja' }, w.exJa))));
       choose.append(h('div', { class: 'grid4', style: 'margin-top:14px' },
