@@ -209,7 +209,7 @@ async function loadBank() {
   GRAM = BANK.grammar.map(g => ({ id: 'g:' + g.s, g, lv: g.lv }));
   LISTEN = BANK.listen.map(it => ({ id: 'l:' + it.title, it, lv: it.lv }));
   SYN = (BANK.syn || []).map(g => ({ id: 'y:' + g.id, g, lv: 2 }));
-  SLANG = (BANK.slang || []).map(([ko, ja, note, exKo, exJa, au, exAu, cs, ca, cd]) => ({ id: 'z:' + ko, ko, ja, note: note || '', exKo, exJa, au, exAu, hanja: '', cl: { s: cs, a: ca, d: cd }, lv: 3 }));
+  SLANG = (BANK.slang || []).map(([ko, ja, note, exKo, exJa, au, exAu, cs, ca, cd, g]) => ({ id: 'z:' + ko, ko, ja, note: note || '', exKo, exJa, au, exAu, hanja: '', cl: { s: cs, a: ca, d: cd }, g: g || 'l', pos: (/다$/.test(ko) || ['꺼져', '닥쳐'].includes(ko)) ? 'p' : ko === '헐' ? 'i' : 'n', lv: 3 }));
 }
 const ALL_IDS = () => new Set([...VOCAB, ...GRAM, ...LISTEN, ...SYN, ...SLANG].map(x => x.id));
 const baseId = id => id.split(':').slice(0, 2).join(':');
@@ -289,7 +289,11 @@ function synQ(x, k, form, review) {
   return q;
 }
 function slangQ(x, form, review) {
-  const others = shuffle(SLANG.filter(y => y.id !== x.id));
+  const SAME = [['빡치다', '킹받다', '어이없다'], ['대박', '레전드', '지린다', '미쳤다', '짱'], ['꿀잼', '존맛'], ['입덕', '덕질'], ['고구마', '어이없다']];
+  const close = y => SAME.some(c => c.includes(x.ko) && c.includes(y.ko));
+  const sim = y => (close(y) ? 99 : 0) + (y.pos === x.pos ? 0 : 2) + (y.g === x.g ? 0 : 1) + Math.random() * 0.9;
+  const others = SLANG.filter(y => y.id !== x.id).map(y => [sim(y), y]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+  if (form === 'scloze' && !x.cl.s) form = 'sja2ko';
   let q;
   if (form === 'scloze') q = mkQ({ type: 'scloze', stem: x.cl.s, answer: x.cl.a, distractors: x.cl.d, point: x.ko, explain: '', id: x.id }, 'slang');
   else if (form === 'sja2ko') q = mkQ({ type: 'sja2ko', stem: x.ja, answer: x.ko, distractors: others.map(y => y.ko), point: x.ko, explain: '', id: x.id }, 'slang');
@@ -367,7 +371,7 @@ function buildSet(kind, level, weakOnly) {
     const due = dws.map(w => SLANG.find(y => y.id === w.itemId)).filter(Boolean);
     const fresh = pickByLevel(SLANG, 4 - due.length, 3, new Set(due.map(x => x.id)));
     const forms = {}; dws.forEach(w => { forms[w.itemId] = nextForm(SLSEQ, w.dir); });
-    const qs = [...due.map(x => slangQ(x, forms[x.id], true)), ...fresh.map((x, i) => slangQ(x, i % 2 ? 'scloze' : 'sko2ja', false))];
+    const qs = [...due.map(x => slangQ(x, forms[x.id], true)), ...fresh.map((x, i) => slangQ(x, i % 2 && x.cl.s ? 'scloze' : 'sko2ja', false))];
     return { kind, questions: shuffle(qs), cards: fresh.length ? [{ g: { words: fresh.map(x => [x.ko, x.ja, x.note, x.exKo, x.exJa, x.au, x.exAu]) } }] : null, notice: '' };
   }
   if (kind === 'casual') { const xs = pickByLevel(LISTEN.filter(y => y.it.title.startsWith('【口語】')), 2, level, new Set()); return { kind, questions: xs.flatMap(x => listenQs(x, null)), notice: '' }; }
