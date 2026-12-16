@@ -288,6 +288,8 @@ function synQ(x, k, form, review) {
   if (review) q.reviewKey = id;
   return q;
 }
+const SHORT_JA = { '付き合う一歩手前の関係を過ごす': '付き合う手前の関係', '同じネタを繰り返してしらけること': 'しつこくてしらけること', '我に返って虚しくなること': '我に返って虚しい', 'みっともない大げさなはしゃぎ': '大げさなはしゃぎ', '自分で招いた災い': '自業自得の災い', '鳥肌が立つほどすごい': '鳥肌が立つほどすごい' };
+const shortJa = s => SHORT_JA[s] || (s.replace(/（.*?）/g, '').split('・')[0].trim() || s);
 function slangQ(x, form, review) {
   const SAME = [['빡치다', '킹받다', '어이없다'], ['대박', '레전드', '지린다', '미쳤다', '짱'], ['꿀잼', '존맛'], ['입덕', '덕질'], ['고구마', '어이없다']];
   const close = y => SAME.some(c => c.includes(x.ko) && c.includes(y.ko));
@@ -297,7 +299,7 @@ function slangQ(x, form, review) {
   let q;
   if (form === 'scloze') q = mkQ({ type: 'scloze', stem: x.cl.s, answer: x.cl.a, distractors: x.cl.d, point: x.ko, explain: '', id: x.id }, 'slang');
   else if (form === 'sja2ko') q = mkQ({ type: 'sja2ko', stem: x.ja, answer: x.ko, distractors: others.map(y => y.ko), point: x.ko, explain: '', id: x.id }, 'slang');
-  else q = mkQ({ type: 'sko2ja', stem: x.ko, answer: x.ja, distractors: others.filter(y => y.ja !== x.ja).map(y => y.ja), point: x.ko, explain: '', id: x.id }, 'slang', { au: x.au });
+  else q = mkQ({ type: 'sko2ja', stem: x.ko, answer: shortJa(x.ja), distractors: others.filter(y => y.ja !== x.ja).map(y => shortJa(y.ja)), point: x.ko, explain: '', id: x.id }, 'slang', { au: x.au });
   q.explain = x.ko + '＝' + x.ja + (x.note ? '。' + x.note : '');
   q.ex = { ko: x.exKo, ja: x.exJa, au: x.exAu };
   if (review) q.reviewKey = x.id;
