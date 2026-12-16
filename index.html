@@ -148,7 +148,7 @@ function keep(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
 function view(...nodes) { $app.replaceChildren(...nodes.flat().filter(Boolean)); window.scrollTo(0, 0); }
 
 const LV = { 1: '4級やさしめ', 2: '4級', 3: '4級上位', 4: '5級', 5: '5〜6級' };
-const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', syn: '類義語', write: '書く', speak: '話す', weak: '苦手の復習', learn: '新出単語' };
+const KIND_LABEL = { vocab: '語彙', grammar: '文法', listen: '聞き取り', syn: '類義語', write: '書く', speak: '話す', casual: '口語', weak: '苦手の復習', learn: '新出単語' };
 const NEW_UNLOCK = 20;   // vocab answers needed before the new-word corner opens
 
 /* ---------- state (localStorage only) ---------- */
@@ -347,6 +347,7 @@ function buildSet(kind, level, weakOnly) {
     const forms = {}; dws.forEach(w => { const x = GRAM.find(y => y.id === w.itemId); if (x) forms[x.id] = nextForm(gramSeq(x), w.dir); });
     return { kind, questions: shuffle([...due.map(x => gramQ(x, true, forms[x.id])), ...fresh.map(x => gramQ(x, false))]), notice: '' };
   }
+  if (kind === 'casual') { const xs = pickByLevel(LISTEN.filter(y => y.it.title.startsWith('【口語】')), 2, level, new Set()); return { kind, questions: xs.flatMap(x => listenQs(x, null)), notice: '' }; }
   if (kind === 'write' || kind === 'speak') return { kind, questions: freeQs(kind, state.kl.vocab || 2), notice: '' };
   if (kind === 'syn') {
     const dws = dueWeak('syn', 2, false);
@@ -910,7 +911,8 @@ function renderHome() {
           h('p', { class: 'muted', style: 'margin:0' }, '語彙の問題をあと ' + (NEW_UNLOCK - va) + ' 問で開きます'))),
     h('div', { class: 'grid4' },
       h('button', { class: 'btn', on: { click: start(['write'], false) } }, '書く'),
-      h('button', { class: 'btn', on: { click: start(['speak'], false) } }, '話す')),
+      h('button', { class: 'btn', on: { click: start(['speak'], false) } }, '話す'),
+      h('button', { class: 'btn', on: { click: start(['casual'], false) } }, '口語の会話')),
     h('button', { class: 'btn', on: { click: start(['syn'], false) } }, '類義語'),
     h('div', { class: 'grid4' }, h('button', { class: 'btn', on: { click: renderNote } }, h('span', null, '間違いノート', h('br'), h('span', { class: 'muted small' }, weakN + '件'))), h('button', { class: 'btn', on: { click: () => renderBook(false) } }, h('span', null, '単語帳', h('br'), h('span', { class: 'muted small' }, Object.keys(state.book).length + '語　★' + Object.values(state.book).filter(b => b.mark).length)))),
     h('div', { class: 'card' }, h('h2', null, '難しさ'),
