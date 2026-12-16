@@ -356,7 +356,7 @@ function buildSet(kind, level, weakOnly) {
     const qs = groups.flatMap(g => synPick(g).map((k, i) => synQ(g, k, YSEQ[i % 2], false)));
     return { kind, questions: [...shuffle(qs), ...rq], cards: groups, notice: '' };
   }
-  const dueW = dueWeak('listen', 6, false), dueL = [...new Set(dueW.map(w => baseId(w.itemId)))].slice(0, 2);
+  const dueW = dueWeak('listen', 6, false), dueL = [...new Set(dueW.map(w => baseId(w.itemId)))].slice(0, 1);
   const weakOf = b => new Set(Object.values(state.weak).filter(w => w.kind === 'listen' && baseId(w.itemId) === b).map(w => w.id));
   const used = new Set();
   const take = kindName => {
@@ -389,7 +389,7 @@ function recordAnswer(q, ok) {
   } else if (q.reviewKey && state.weak[q.reviewKey]) {
     const rw = state.weak[q.reviewKey];
     rw.streak++; rw.dir = q.type;
-    if (rw.streak >= 3) { delete state.weak[q.reviewKey]; if (rw.src === 'new') state.learned++; else state.mastered++; }
+    if (rw.streak >= (rw.kind === 'listen' ? 2 : 3)) { delete state.weak[q.reviewKey]; if (rw.src === 'new') state.learned++; else state.mastered++; }
     else rw.due = addDays(T, [3, 7][rw.streak - 1] || 7);
   }
   save();
