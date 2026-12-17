@@ -264,12 +264,6 @@ function gramQ(x, review, form) {
   let q = null;
   if (form === 'galt' && g.alt && g.alt.s) {
     q = mkQ({ type: 'galt', stem: g.alt.s, answer: g.alt.a, distractors: g.alt.d, point: g.p, explain: g.e, id: x.id }, 'grammar');
-  } else if (form === 'gpoint') {
-    const blank = /（[\s　]*）/;
-    const ds = shuffle([...new Set(GRAM.filter(y => y.id !== x.id && y.g.p !== g.p).map(y => y.g.p))]).slice(0, 3);
-    if (blank.test(g.s) && ds.length === 3) {
-      q = mkQ({ type: 'gpoint', stem: g.s.replace(blank, g.a), answer: g.p, distractors: ds, point: g.p, explain: g.e, id: x.id }, 'grammar', { prompt: 'この文で使われている文法は？' });
-    }
   }
   if (!q) q = mkQ({ type: 'grammar', stem: g.s, answer: g.a, distractors: g.d, point: g.p, explain: g.e, id: x.id }, 'grammar');
   if (review) q.reviewKey = x.id;
@@ -306,7 +300,7 @@ function slangQ(x, form, review) {
   return q;
 }
 function synPick(g) { return shuffle(g.g.words.map((_, i) => i)).slice(0, 2); }
-function gramSeq(x) { return ['grammar', x.g.alt && x.g.alt.s ? 'galt' : null, 'gpoint'].filter(Boolean); }
+function gramSeq(x) { return ['grammar', x.g.alt && x.g.alt.s ? 'galt' : null].filter(Boolean); }
 const roleOf = (it, spk) => { const r = it.roles || ['女性', '男性']; return spk === 'A' ? r[0] : spk === 'B' ? r[1] : ''; };
 function listenQs(x, weakIds) {
   const it = x.it;
