@@ -250,7 +250,7 @@ function vocabQ(v, dir, review) {
     const pool = VOCAB.filter(x => x.id !== v.id && x.exJa && x.exJa !== v.exJa);
     ds = shuffle(pool.filter(x => Math.abs(x.lv - v.lv) <= 1)).concat(shuffle(pool)).map(x => x.exJa);
     stem = v.exKo; answer = v.exJa; au = v.exAu; ex = null;
-    prompt = 'この文の意味は？（「' + v.ko + '」を含む）';
+    prompt = 'この文の意味は？';
   } else {
     ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
     stem = v.ko; answer = v.ja; au = v.au;
