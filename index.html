@@ -232,10 +232,10 @@ function mkQ(raw, kind, extra) {
   return Object.assign({ kind, type: raw.type || '', stem: raw.stem, answer: raw.answer, options, correct: options.indexOf(raw.answer), point: raw.point, explain: raw.explain || '', id: raw.id }, extra || {});
 }
 /* a missed item comes back as a related but different question: the next form in the rotation */
-const VSEQ = ['ko2ja', 'ja2ko', 'exja'];
+const VSEQ = ['ko2ja', 'ja2ko', 'excloze'];
 const nextForm = (seq, cur) => seq[(Math.max(0, seq.indexOf(cur)) + 1) % seq.length];
-const KO_OPT = ['ja2ko', 'grammar', 'galt', 'gpoint', 'ynote', 'sja2ko', 'scloze'], KO_STEM = ['ko2ja', 'exja', 'grammar', 'galt', 'gpoint', 'yko', 'sko2ja', 'scloze'];
-const isG = t => ['grammar', 'galt', 'gpoint', 'scloze'].includes(t);
+const KO_OPT = ['ja2ko', 'excloze', 'grammar', 'galt', 'ynote', 'sja2ko', 'scloze'], KO_STEM = ['ko2ja', 'excloze', 'grammar', 'galt', 'yko', 'sko2ja', 'scloze'];
+const isG = t => ['grammar', 'galt', 'scloze', 'excloze'].includes(t);
 const YSEQ = ['ynote', 'yko'];
 const SLSEQ = ['sko2ja', 'scloze', 'sja2ko'];
 function vocabQ(v, dir, review) {
@@ -246,11 +246,19 @@ function vocabQ(v, dir, review) {
     const f = v.ko[0];
     ds = shuffle(all.filter(x => x.ko[0] === f)).concat(shuffle(all.filter(x => x.ko[0] !== f))).map(x => x.ko);
     stem = v.ja; answer = v.ko;
-  } else if (dir === 'exja') {
-    const pool = VOCAB.filter(x => x.id !== v.id && x.exJa && x.exJa !== v.exJa);
-    ds = shuffle(pool.filter(x => Math.abs(x.lv - v.lv) <= 1)).concat(shuffle(pool)).map(x => x.exJa);
-    stem = v.exKo; answer = v.exJa; au = v.exAu; ex = null;
-    prompt = 'この文の意味は？';
+  } else if (dir === 'excloze') {
+    const sx = v.exKo || '', base = isV(v.ko) ? v.ko.slice(0, -1) : v.ko;
+    let stemKo = null;
+    if (isV(v.ko)) {
+      for (let k = base.length; k >= 1 && !stemKo; k--) {
+        const p = base.slice(0, k), m = sx.match(new RegExp('(^|\\s)(' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^\\s.,!?]*)'));
+        if (m) stemKo = m[2];
+      }
+    } else if (sx.includes(v.ko)) stemKo = v.ko;
+    if (!stemKo) return vocabQ(v, 'ko2ja', review);
+    const f = v.ko[0];
+    ds = shuffle(all.filter(x => x.ko[0] === f)).concat(shuffle(all.filter(x => x.ko[0] !== f))).map(x => x.ko);
+    stem = sx.replace(stemKo, '（　）'); answer = v.ko;
   } else {
     ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
     stem = v.ko; answer = v.ja; au = v.au;
@@ -379,7 +387,7 @@ function buildSet(kind, level, weakOnly) {
     const qs = groups.flatMap(g => synPick(g).map((k, i) => synQ(g, k, YSEQ[i % 2], false)));
     return { kind, questions: [...shuffle(qs), ...rq], cards: groups, notice: '' };
   }
-  const dueW = dueWeak('listen', 6, false), dueL = [...new Set(dueW.map(w => baseId(w.itemId)))].slice(0, 1);
+  const dueW = dueWeak('listen', 6, false), dueL = [];
   const weakOf = b => new Set(Object.values(state.weak).filter(w => w.kind === 'listen' && baseId(w.itemId) === b).map(w => w.id));
   const used = new Set();
   const take = kindName => {
