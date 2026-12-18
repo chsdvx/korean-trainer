@@ -256,8 +256,9 @@ function vocabQ(v, dir, review) {
       }
     } else if (sx.includes(v.ko)) stemKo = v.ko;
     if (!stemKo) return vocabQ(v, 'ko2ja', review);
-    const f = v.ko[0];
-    ds = shuffle(all.filter(x => x.ko[0] === f)).concat(shuffle(all.filter(x => x.ko[0] !== f))).map(x => x.ko);
+    const cls = x => x.ko.endsWith('다') ? (/(い|だ)$/.test(x.ja) ? 'a' : 'v') : (!x.hanja && /(に|く|と|り|ず)$/.test(x.ja) ? 'r' : 'n');
+    const c0 = cls(v), f = v.ko[0];
+    ds = VOCAB.filter(x => x.id !== v.id).map(x => [(cls(x) === c0 ? 0 : 3) + (x.ko[0] === f ? 0 : 0.5) + Math.random() * 0.9, x]).sort((p, q) => p[0] - q[0]).map(p => p[1].ko);
     stem = sx.replace(stemKo, '（　）'); answer = v.ko;
   } else {
     ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
