@@ -247,19 +247,21 @@ function vocabQ(v, dir, review) {
     ds = shuffle(all.filter(x => x.ko[0] === f)).concat(shuffle(all.filter(x => x.ko[0] !== f))).map(x => x.ko);
     stem = v.ja; answer = v.ko;
   } else if (dir === 'excloze') {
-    const sx = v.exKo || '', base = isV(v.ko) ? v.ko.slice(0, -1) : v.ko;
-    let stemKo = null;
+    const sx = v.exKo || '';
     if (isV(v.ko)) {
-      for (let k = base.length; k >= 1 && !stemKo; k--) {
-        const p = base.slice(0, k), m = sx.match(new RegExp('(^|\\s)(' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^\\s.,!?]*)'));
-        if (m) stemKo = m[2];
-      }
-    } else if (sx.includes(v.ko)) stemKo = v.ko;
-    if (!stemKo) return vocabQ(v, 'ko2ja', review);
-    const cls = x => x.ko.endsWith('다') ? (/(い|だ)$/.test(x.ja) ? 'a' : 'v') : (!x.hanja && /(に|く|と|り|ず)$/.test(x.ja) ? 'r' : 'n');
-    const c0 = cls(v), f = v.ko[0];
-    ds = VOCAB.filter(x => x.id !== v.id).map(x => [(cls(x) === c0 ? 0 : 3) + (x.ko[0] === f ? 0 : 0.5) + Math.random() * 0.9, x]).sort((p, q) => p[0] - q[0]).map(p => p[1].ko);
-    stem = sx.replace(stemKo, '（　）'); answer = v.ko;
+      const c = (BANK.cloze || {})[v.ko];
+      if (!c) return vocabQ(v, 'ko2ja', review);
+      stem = sx.replace(c[0], '（　）'); answer = c[0]; ds = c.slice(1);
+    } else {
+      const m = sx.indexOf(v.ko);
+      if (m < 0) return vocabQ(v, 'ko2ja', review);
+      const bat = w => (w.charCodeAt(w.length - 1) - 0xAC00) % 28 > 0;
+      const josa = /^(을|를|이|가|은|는|과|와)/.test(sx.slice(m + v.ko.length));
+      const ADV = '가끔 꾸준히 갈수록 갑자기 드디어 결국 우연히 반드시 특히 거의 전혀 별로 아마 절대 이미 아직 벌써 계속 자주 점점 훨씬 꽤 오히려 마침 하필 일단 어쩌면 도대체 비록 차라리 미리 방금 곧 유난히 어차피 혹시 다행히 틈틈이 아무래도'.split(' ');
+      const cls = x => ADV.includes(x.ko) ? 'r' : 'n', c0 = cls(v);
+      ds = VOCAB.filter(x => x.id !== v.id && !isV(x.ko) && (!josa || bat(x.ko) === bat(v.ko))).map(x => [(cls(x) === c0 ? 0 : 3) + Math.random() * 0.9, x]).sort((p, q) => p[0] - q[0]).map(p => p[1].ko);
+      stem = sx.replace(v.ko, '（　）'); answer = v.ko;
+    }
   } else {
     ds = shuffle(all.filter(x => x.ja !== v.ja && x.ja.slice(0, 2) !== v.ja.slice(0, 2))).map(x => x.ja);
     stem = v.ko; answer = v.ja; au = v.au;
