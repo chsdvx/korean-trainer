@@ -338,7 +338,7 @@ function freshVocab(n, level, excl) {
   let list = VOCAB;
   if (vocabAnswered() >= NEW_UNLOCK) {
     const est = estVocabLevel();
-    const low = VOCAB.filter(v => v.lv <= est || state.known[v.id] || state.seenAt[v.id] != null);
+    const low = VOCAB.filter(v => v.lv <= est + 1 || state.known[v.id] || state.seenAt[v.id] != null);
     if (low.filter(v => !excl.has(v.id)).length >= n) list = low;
   }
   return pickByLevel(list, n, level, excl);
